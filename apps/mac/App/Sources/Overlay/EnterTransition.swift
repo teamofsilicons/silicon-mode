@@ -124,7 +124,13 @@ struct EnterTransition<Content: View>: View {
             f.opacity = min(1, max(0, t / 0.4))
             return f
         }
-        guard t < OverlayController.enterDuration else { return f }
+        // The wave is done: the shader stays on (its last light still fading) until the plain face
+        // replaces this view at the settle. Switching a layer effect off while it is on screen
+        // shows one frame of the face shifted by the effect's sample margin (seen live).
+        guard t < OverlayController.enterDuration else {
+            f.shader = .enter(t)
+            return f
+        }
         // Spring: the face shoots in from the notch as the wave leaves (~0.24 s, just before the bang).
         let p = t - 0.24
         if p <= 0 {
