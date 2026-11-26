@@ -25,15 +25,16 @@ struct OrbitFaceView: View {
     /// Draw far planets from pre-blurred images (live; snapshots opt in after preparing them).
     var blurCache = !SnapshotHarness.isRendering
 
-    @State private var start = Date()
-    @State private var phases = OrbitPhases()
-    @State private var clock = FacePauseClock()
+    /// Start date, orbital phases and pause clock (kept by the display, see `FaceRuns`).
+    @FaceRun private var run = OrbitRun()
     /// Calm scenes (everything slow, no shooting star) animate at `ctx.calmFrameInterval`.
     @State private var calm = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
 
     var body: some View {
+        let r = run
+        let start = r.start, phases = r.phases, clock = r.clock
         let tiltDeg = ctx.number("tilt", 66)
         let planets = OrbitPlanet.make(ctx.sessions, preview: ctx.isPreview)
         GeometryReader { geo in
@@ -71,7 +72,7 @@ struct OrbitFaceView: View {
                         }
                     }
                 }
-                .onChange(of: phases.calm) { _, quiet in calm = quiet }
+                .onChange(of: phases.calm, initial: true) { _, quiet in calm = quiet }
             }
             .onChange(of: OrbitBlurCache.Request(planets: planets, spec: blur), initial: true) { _, req in
                 if blurCache { OrbitBlurCache.shared.prepare(req) }
@@ -81,6 +82,14 @@ struct OrbitFaceView: View {
         .accessibilityElement()
         .accessibilityLabel("Orbit face: \(ctx.counts.running) agents running")
     }
+}
+
+/// Orbit's run state: the start date, integrated orbital phases and the pause clock.
+@MainActor
+final class OrbitRun {
+    let start = Date()
+    let phases = OrbitPhases()
+    let clock = FacePauseClock()
 }
 
 /// One orbiting agent and its orbital elements.

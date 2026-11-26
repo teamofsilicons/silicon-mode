@@ -27,11 +27,14 @@ enum DeskFace {
 
 struct DeskFaceView: View {
     let ctx: FaceContext
-    @State private var sim = DeskSim()
-    @State private var clock = FacePauseClock()
+    /// The simulation and pause clock (kept by the display, see `FaceRuns`).
+    @FaceRun private var run = DeskRun()
     /// Calm scenes (Silly sipping coffee or holding up the sign) animate at `ctx.calmFrameInterval`.
     @State private var calm = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+
+    private var sim: DeskSim { run.sim }
+    private var clock: FacePauseClock { run.clock }
 
     var body: some View {
         let plan = DeskPlan(ctx: ctx)
@@ -70,12 +73,19 @@ struct DeskFaceView: View {
                 } symbols: {
                     DeskSymbols(plan: plan, askCount: sim.pose == .ask ? plan.counts.needsYou : nil)
                 }
-                .onChange(of: sim.calm) { _, quiet in calm = quiet }
+                .onChange(of: sim.calm, initial: true) { _, quiet in calm = quiet }
             }
             // Static: the soft vignette over the whole room, composited, never repainted.
             DeskVignette().equatable()
         }
     }
+}
+
+/// Desk's run state: the simulation and the pause clock.
+@MainActor
+final class DeskRun {
+    let sim = DeskSim()
+    let clock = FacePauseClock()
 }
 
 /// The Desk canvas's symbols: monitor text, chin marks and every label the painter draws, laid out

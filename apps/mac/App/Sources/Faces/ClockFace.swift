@@ -118,11 +118,13 @@ struct ClockFaceView: View {
     let ctx: FaceContext
     var fixedTime: Double?
 
-    @State private var start = Date()
-    @State private var clock = FacePauseClock()
+    /// Start date and pause clock (kept by the display, see `FaceRuns`).
+    @FaceRun private var run = ClockRun()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let r = run
+        let start = r.start, clock = r.clock
         let style = ctx.string("style", "aura")
         let use24 = ctx.bool("use24h", ClockFace.localePrefers24h)
         let showSeconds = ctx.bool("seconds", true)
@@ -169,6 +171,13 @@ struct ClockFaceView: View {
         .accessibilityElement()
         .accessibilityLabel(Text(Date(), style: .time))
     }
+}
+
+/// Clock's run state: the start date and the pause clock.
+@MainActor
+final class ClockRun {
+    let start = Date()
+    let clock = FacePauseClock()
 }
 
 /// The date under the time. Keyed on the day, so it lays out once a day.

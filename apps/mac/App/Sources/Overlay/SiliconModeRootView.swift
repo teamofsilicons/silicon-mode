@@ -51,11 +51,16 @@ struct SiliconModeRootView: View {
 ///
 /// The face pauses while it can't be seen properly (under the unlock sheet, during panic) and
 /// runs at about 10 frames per second on displays other than the focused or built-in one.
+///
+/// The face's run state (simulation, clocks) lives here, above the entrance effect, so the face
+/// carries on unchanged when the effect comes and goes (see `EnterTransition`, `FaceRuns`).
 struct SiliconModeFaceStage: View {
     @Environment(AppModel.self) private var model
     let stage: OverlayStage
     let displayID: CGDirectDisplayID
     var preview: SiliconModePreview?
+
+    @State private var runs = FaceRuns()
 
     private var isPanicking: Bool { preview?.panicking ?? model.isPanicking }
     private var unlockHere: Bool {
@@ -86,6 +91,7 @@ struct SiliconModeFaceStage: View {
                 }
                 .modifier(PanicGlitchEffect(active: isPanicking && panicStyleID == "glitch"))
             }
+            .environment(\.faceRuns, runs)
             .scaleEffect(unlockHere ? 0.965 : 1)
             .blur(radius: unlockHere ? 22 : 0)
             .overlay { Color.black.opacity(unlockHere ? 0.42 : 0) }

@@ -27,14 +27,15 @@ struct BounceFaceView: View {
     /// Snapshot items pin the animation clock here.
     var fixedTime: Double?
 
-    @State private var world = BounceWorld()
-    @State private var start = Date()
-    @State private var clock = FacePauseClock()
+    /// The world, start date and pause clock (kept by the display, see `FaceRuns`).
+    @FaceRun private var run = BounceRun()
     /// Calm scenes (nothing fast on screen) animate at `ctx.calmFrameInterval`.
     @State private var calm = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let r = run
+        let world = r.world, clock = r.clock, start = r.start
         let specs = BounceSpec.make(from: ctx)
         let titles = ctx.bool("titles", true) && !ctx.isPreview
         let sizeChoice = ctx.string("size", "medium")
@@ -67,13 +68,21 @@ struct BounceFaceView: View {
                         if titles { BouncePuckLabel(spec: s, unit: u).equatable().tag(BounceWorld.labelTag(s.id)) }
                     }
                 }
-                .onChange(of: world.calm) { _, quiet in calm = quiet }
+                .onChange(of: world.calm, initial: true) { _, quiet in calm = quiet }
             }
         }
         .overlay(FaceAPanicWash(active: ctx.isPanicking, paused: ctx.paused))
         .accessibilityElement()
         .accessibilityLabel("Bounce face: \(ctx.counts.running) agents running")
     }
+}
+
+/// Bounce's run state: the simulation, its start date and the pause clock.
+@MainActor
+final class BounceRun {
+    let world = BounceWorld()
+    let start = Date()
+    let clock = FacePauseClock()
 }
 
 /// One thing that bounces: an agent session, or the Silicon mark when nothing is running.

@@ -16,7 +16,13 @@ enum OverlayClock {
 ///
 /// Only wrap content that SwiftUI renders itself (faces, backgrounds): layer effects rasterize
 /// their content, so AppKit-backed views (text fields, Touch ID, glass) belong outside.
-/// After the entrance the effect is disabled and the timeline paused: zero idle cost.
+///
+/// The effect stack is only there while the entrance or the exit plays. Once the entrance has
+/// settled the content is drawn plainly: a layer effect, even disabled, makes RenderBox draw its
+/// content through a full-screen offscreen every frame (an extra GPU pass per face frame, ~30 MB
+/// of surfaces and a pile of surface-pool timers that never stops growing). Switching between the
+/// two rebuilds the content's view, so content with running state keeps that state above this
+/// view (faces: `FaceRuns`).
 struct EnterTransition<Content: View>: View {
     let enterStartedAt: Date?
     let exitStartedAt: Date?
@@ -44,20 +50,29 @@ struct EnterTransition<Content: View>: View {
     private struct Key: Equatable { var enter: Date?; var exit: Date? }
 
     var body: some View {
-        GeometryReader { geo in
-            TimelineView(.animation(minimumInterval: nil, paused: settled)) { tl in
-                let f = frame(at: tl.date)
-                let _ = recordFrame()
+        // The exit takes the effect from its very first frame (not a frame later, when the task
+        // below has run).
+        let animating = !settled || exitStartedAt != nil
+        ZStack {
+            if animating {
+                GeometryReader { geo in
+                    TimelineView(.animation) { tl in
+                        let f = frame(at: tl.date)
+                        let _ = recordFrame()
+                        content
+                            .scaleEffect(f.scale, anchor: .top)
+                            .blur(radius: f.blur)
+                            .opacity(f.opacity)
+                            // Flatten first so the shader sees one layer (otherwise it can be applied
+                            // per drawing primitive, double-adding the light around text).
+                            .compositingGroup()
+                            .layerEffect(shader(f, size: geo.size),
+                                         maxSampleOffset: CGSize(width: 72, height: 72),
+                                         isEnabled: f.shader != .none)
+                    }
+                }
+            } else {
                 content
-                    .scaleEffect(f.scale, anchor: .top)
-                    .blur(radius: f.blur)
-                    .opacity(f.opacity)
-                    // Flatten first so the shader sees one layer (otherwise it can be applied
-                    // per drawing primitive, double-adding the light around text).
-                    .compositingGroup()
-                    .layerEffect(shader(f, size: geo.size),
-                                 maxSampleOffset: CGSize(width: 72, height: 72),
-                                 isEnabled: f.shader != .none)
             }
         }
         .task(id: Key(enter: enterStartedAt, exit: exitStartedAt)) {

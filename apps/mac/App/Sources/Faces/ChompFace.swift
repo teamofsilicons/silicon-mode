@@ -27,13 +27,15 @@ enum ChompFace {
 
 struct ChompFaceView: View {
     let ctx: FaceContext
-    @State private var sim = ChompSim()
-    @State private var clock = FacePauseClock()
+    /// The simulation and pause clock (kept by the display, see `FaceRuns`).
+    @FaceRun private var run = ChompRun()
     /// Calm scenes (every lane stopped and settled) animate at `ctx.calmFrameInterval`.
     @State private var calm = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
+        let r = run
+        let sim = r.sim, clock = r.clock
         GeometryReader { geo in
             let plan = ChompPlan(ctx: ctx, size: geo.size, reduceMotion: reduceMotion)
             TimelineView(.animation(minimumInterval: ctx.animationInterval(calm: calm), paused: ctx.paused)) { tl in
@@ -92,10 +94,17 @@ struct ChompFaceView: View {
                             .equatable().tag(ChompSymbol.question)
                     }
                 }
-                .onChange(of: sim.calm) { _, quiet in calm = quiet }
+                .onChange(of: sim.calm, initial: true) { _, quiet in calm = quiet }
             }
         }
     }
+}
+
+/// Chomp's run state: the simulation and the pause clock.
+@MainActor
+final class ChompRun {
+    let sim = ChompSim()
+    let clock = FacePauseClock()
 }
 
 /// Symbol tags for the Chomp canvas.
