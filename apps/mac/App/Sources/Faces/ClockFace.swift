@@ -155,10 +155,12 @@ struct ClockFaceView: View {
                             .equatable()
                         Spacer(minLength: 0)
                         if !ctx.isPreview {
+                            let shift = ClockFaceView.pulseShift(count: sessions.count, size: size, unit: u,
+                                                                 furniture: obstacles?.rects ?? [])
                             ClockAgentPulse(sessions: sessions, counts: ctx.counts, unit: u, reduceMotion: reduceMotion,
                                             frameInterval: frame, timing: timing)
-                                .offset(x: ClockFaceView.pulseShift(count: sessions.count, size: size, unit: u,
-                                                                    furniture: obstacles?.rects ?? []))
+                                // The row glides aside (only the offset animates, not the row's contents).
+                                .animation(reduceMotion ? nil : .smooth(duration: 0.7)) { $0.offset(x: shift) }
                                 .padding(.bottom, 84 * u)
                         } else {
                             ClockPreviewDots(sessions: sessions, unit: u).padding(.bottom, 70 * u)
@@ -180,7 +182,7 @@ struct ClockFaceView: View {
 extension ClockFaceView {
     /// How far to move the agent row (centred above the bottom edge) so no furniture covers it:
     /// 0 when it is clear, else to the middle of the widest free stretch of its band. Read once a
-    /// second with the drift step, so a panel that moves is followed within a second.
+    /// second with the drift step, so the row glides after a panel that moves within a second.
     static func pulseShift(count: Int, size: CGSize, unit u: CGFloat, furniture: [CGRect]) -> CGFloat {
         guard !furniture.isEmpty else { return 0 }
         let n = CGFloat(max(count, 1))

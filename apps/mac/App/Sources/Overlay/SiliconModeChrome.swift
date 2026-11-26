@@ -44,6 +44,7 @@ struct SiliconModeChrome: View {
                 SiliconModeControl(stage: stage, displayID: displayID, preview: preview)
                     .opacity(dim)
             }
+            .modifier(FaceObstacleReport(id: "chrome.controls"))
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
             .padding(.trailing, 28)
             .padding(.bottom, 26)

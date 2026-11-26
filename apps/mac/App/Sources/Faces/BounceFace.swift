@@ -121,7 +121,9 @@ struct BounceSpec: Identifiable, Equatable {
 ///
 /// The furniture's glass panels are solid: pucks (disc and title together) bounce off them like
 /// off the screen edges, are never placed under them, and a puck a panel lands on glides out from
-/// under it. Corner celebrations put their words beside the puck where no panel covers them.
+/// under it. An inside corner a panel makes with a screen edge (or another panel) counts as a
+/// corner, so a panel over a screen corner doesn't take the celebration away. Corner celebrations
+/// put their words beside the puck where no panel covers them.
 final class BounceWorld {
     struct Config {
         var unit: CGFloat
@@ -353,22 +355,24 @@ final class BounceWorld {
         var aimed = false
         if !aimedFirst {
             // The first puck is aimed so it lands a perfect corner a few seconds in: a little
-            // moment of delight right after Silicon Mode starts. Only a corner (and a start) no
-            // furniture panel covers.
+            // moment of delight right after Silicon Mode starts. A screen corner a furniture panel
+            // covers gives way to the corners the panel makes with the screen's edges, and the
+            // path there must be clear.
             aimedFirst = true
-            for flip in 0..<4 {
+            aim: for flip in 0..<4 {
                 let fx: Double = flip & 1 == 0 ? sx : -sx, fy: Double = flip & 2 == 0 ? sy : -sy
                 let v = V(abs(q.v.x) * fx, abs(q.v.y) * fy)
-                let corner = V(fx > 0 ? b.maxX : b.minX, fy > 0 ? b.maxY : b.minY)
-                var tau = 5.2
-                if v.x != 0 { tau = min(tau, 0.92 * (b.maxX - b.minX) / abs(v.x)) }
-                if v.y != 0 { tau = min(tau, 0.92 * (b.maxY - b.minY) / abs(v.y)) }
-                var p = corner - v * tau
-                p.x = min(max(p.x, b.minX), b.maxX); p.y = min(max(p.y, b.minY), b.maxY)
-                guard !pathCrossesPanel(from: p, to: corner, q) else { continue }
-                q.p = p; q.v = v
-                aimed = true
-                break
+                for corner in cornerTargets(fx: fx, fy: fy, q, b) {
+                    var tau = 5.2
+                    if v.x != 0 { tau = min(tau, 0.92 * (b.maxX - b.minX) / abs(v.x)) }
+                    if v.y != 0 { tau = min(tau, 0.92 * (b.maxY - b.minY) / abs(v.y)) }
+                    var p = corner - v * tau
+                    p.x = min(max(p.x, b.minX), b.maxX); p.y = min(max(p.y, b.minY), b.maxY)
+                    guard simd_length(corner - p) > 1, !pathCrossesPanel(from: p, to: corner, q) else { continue }
+                    q.p = p; q.v = v
+                    aimed = true
+                    break aim
+                }
             }
         }
         if !aimed {
@@ -415,12 +419,48 @@ final class BounceWorld {
         return false
     }
 
+    /// Where a puck heading (`fx`, `fy`) can land a corner: the screen corner, or, when a panel
+    /// covers it, the corners that panel makes with the two screen edges (puck-centre space).
+    private func cornerTargets(fx: Double, fy: Double, _ q: Puck,
+                               _ b: (minX: Double, maxX: Double, minY: Double, maxY: Double)) -> [V] {
+        let corner = V(fx > 0 ? b.maxX : b.minX, fy > 0 ? b.maxY : b.minY)
+        guard let k = panelIndex(containing: corner, q) else { return [corner] }
+        let e = expanded(panels[k], q)
+        let slid = [V(corner.x, fy > 0 ? e.minY : e.maxY), V(fx > 0 ? e.minX : e.maxX, corner.y)]
+        return slid.filter { p in
+            p.x >= b.minX && p.x <= b.maxX && p.y >= b.minY && p.y <= b.maxY && panelIndex(containing: p, q) == nil
+        }
+    }
+
+    /// A surface across `axis` (0: a vertical one, x; 1: a horizontal one, y) the puck is touching
+    /// within `tol`: a screen edge or a face of a panel other than `except`. Its side (-1 min,
+    /// +1 max), where the puck's centre sits against it, and its source (-1 for the screen).
+    private func touching(_ axis: Int, _ q: Puck, _ b: (minX: Double, maxX: Double, minY: Double, maxY: Double),
+                          tol: Double, except: Int) -> (side: Double, at: Double, src: Int)? {
+        let lo = axis == 0 ? b.minX : b.minY, hi = axis == 0 ? b.maxX : b.maxY
+        let p = q.p[axis], across = q.p[1 - axis]
+        if p - lo < tol { return (-1, lo, -1) }
+        if hi - p < tol { return (1, hi, -1) }
+        for k in panels.indices where k != except {
+            let e = expanded(panels[k], q)
+            let eLo = axis == 0 ? e.minX : e.minY, eHi = axis == 0 ? e.maxX : e.maxY
+            let aLo = axis == 0 ? e.minY : e.minX, aHi = axis == 0 ? e.maxY : e.maxX
+            guard across > aLo, across < aHi else { continue }
+            if p <= eLo + 0.5, eLo - p < tol { return (1, eLo, k) }
+            if p >= eHi - 0.5, p - eHi < tol { return (-1, eHi, k) }
+        }
+        return nil
+    }
+
     /// Glass panels are solid. A puck that runs into one bounces off it like off a screen edge
     /// (elastic, with the same squash), leaving by the shallowest side that isn't a wall or another
     /// panel. One that a panel came down on (a card appearing over it) isn't thrown out: it glides
-    /// out from under the glass the shortest way.
+    /// out from under the glass the shortest way. Returns the panel faces it bounced off, per axis
+    /// (the side of the puck the face is on, and the panel).
+    @discardableResult
     private func bounceOffPanels(_ q: inout Puck, bounds b: (minX: Double, maxX: Double, minY: Double, maxY: Double),
-                                 t: Double, unit u: Double) {
+                                 t: Double, unit u: Double) -> (x: (side: Double, k: Int)?, y: (side: Double, k: Int)?) {
+        var hits: (x: (side: Double, k: Int)?, y: (side: Double, k: Int)?) = (nil, nil)
         for k in panels.indices {
             let e = expanded(panels[k], q)
             guard e.contains(q.p) else { continue }
@@ -441,6 +481,7 @@ final class BounceWorld {
                     q.v -= 2 * vn * n
                     q.hitT = t
                     q.hitN = simd_abs(n)
+                    if n.x != 0 { hits.x = (-n.x, k) } else { hits.y = (-n.y, k) }
                 }
             } else {
                 // Under the glass: steer out along n at a brisk glide.
@@ -449,6 +490,7 @@ final class BounceWorld {
                 q.v = n * speed * 0.9 + tangent * 0.3
             }
         }
+        return hits
     }
 
     private func step(size: CGSize, config c: Config) {
@@ -469,31 +511,42 @@ final class BounceWorld {
 
             q.p += q.v * dt
             let b = bounds(q, size)
+            // What the puck hit this step, per axis: the side it's on (-1 min, +1 max), where the
+            // puck's centre sits against it, and the source (-1 a screen edge, else the panel).
             var hitX = 0.0, hitY = 0.0
-            if q.p.x < b.minX { q.p.x = b.minX; q.v.x = abs(q.v.x); hitX = -1 }
-            if q.p.x > b.maxX { q.p.x = b.maxX; q.v.x = -abs(q.v.x); hitX = 1 }
-            if q.p.y < b.minY { q.p.y = b.minY; q.v.y = abs(q.v.y); hitY = -1 }
-            if q.p.y > b.maxY { q.p.y = b.maxY; q.v.y = -abs(q.v.y); hitY = 1 }
+            var atX = 0.0, atY = 0.0
+            var srcX = -1, srcY = -1
+            if q.p.x < b.minX { q.p.x = b.minX; q.v.x = abs(q.v.x); hitX = -1; atX = b.minX }
+            if q.p.x > b.maxX { q.p.x = b.maxX; q.v.x = -abs(q.v.x); hitX = 1; atX = b.maxX }
+            if q.p.y < b.minY { q.p.y = b.minY; q.v.y = abs(q.v.y); hitY = -1; atY = b.minY }
+            if q.p.y > b.maxY { q.p.y = b.maxY; q.v.y = -abs(q.v.y); hitY = 1; atY = b.maxY }
 
-            if !panels.isEmpty { bounceOffPanels(&q, bounds: b, t: t, unit: Double(c.unit)) }
+            if !panels.isEmpty {
+                let hit = bounceOffPanels(&q, bounds: b, t: t, unit: Double(c.unit))
+                if let h = hit.x, hitX == 0 { hitX = h.side; atX = q.p.x; srcX = h.k }
+                if let h = hit.y, hitY == 0 { hitY = h.side; atY = q.p.y; srcY = h.k }
+            }
             if hitX != 0 || hitY != 0 {
                 q.hitT = t
                 q.hitN = V(hitX != 0 ? 1 : 0, hitY != 0 && hitX == 0 ? 1 : 0)
-                // Perfect corner: both walls at once, or the other wall within a hair.
+                // Perfect corner: two surfaces at once, or the other within a hair. A corner is
+                // where two screen edges meet, or where a furniture panel meets an edge or another
+                // panel (an inside corner: never two faces of the same panel).
                 let tol = r * 0.42
-                if hitX != 0 && hitY == 0 {
-                    if q.p.y - b.minY < tol { hitY = -1 } else if b.maxY - q.p.y < tol { hitY = 1 }
-                } else if hitY != 0 && hitX == 0 {
-                    if q.p.x - b.minX < tol { hitX = -1 } else if b.maxX - q.p.x < tol { hitX = 1 }
+                if hitX != 0 && hitY == 0, let s = touching(1, q, b, tol: tol, except: srcX) {
+                    hitY = s.side; atY = s.at; srcY = s.src
+                } else if hitY != 0 && hitX == 0, let s = touching(0, q, b, tol: tol, except: srcY) {
+                    hitX = s.side; atX = s.at; srcX = s.src
                 }
-                if hitX != 0 && hitY != 0 && t - q.lastCorner > 1.0 {
+                if hitX != 0 && hitY != 0 && (srcX != srcY || srcX < 0) && t - q.lastCorner > 1.0 {
                     q.lastCorner = t
-                    q.p.x = hitX < 0 ? b.minX : b.maxX
-                    q.p.y = hitY < 0 ? b.minY : b.maxY
+                    q.p = V(atX, atY)
                     q.v.x = -hitX * abs(q.v.x); q.v.y = -hitY * abs(q.v.y)
                     corners += 1
-                    let cornerPt = V(hitX < 0 ? 0 : Double(size.width), hitY < 0 ? 0 : Double(size.height))
-                    cornerHit(at: cornerPt, puck: q, inward: V(-hitX, -hitY), t: t, config: c)
+                    // Where the two surfaces meet: the screen's edge or the panel's (with its room).
+                    let cx = srcX < 0 ? (hitX < 0 ? 0 : Double(size.width)) : (hitX < 0 ? panels[srcX].maxX : panels[srcX].minX)
+                    let cy = srcY < 0 ? (hitY < 0 ? 0 : Double(size.height)) : (hitY < 0 ? panels[srcY].maxY : panels[srcY].minY)
+                    cornerHit(at: V(cx, cy), puck: q, inward: V(-hitX, -hitY), t: t, config: c)
                 }
             }
             // Trail samples at 30 Hz.

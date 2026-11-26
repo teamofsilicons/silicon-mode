@@ -27,21 +27,34 @@ final class FaceObstacles {
     /// Bumped whenever `rects` changes, so a face can cache what it derives from them.
     private(set) var version = 0
 
-    private var frames: [String: CGRect] = [:]
+    /// Each piece's frame and the view that reported it.
+    private var frames: [String: (rect: CGRect, view: Int)] = [:]
     /// The furniture layer writing now. A newer layer (each entry builds its own) takes over and
     /// drops what an older one left behind.
     private var writer = 0
 
-    fileprivate func set(_ id: String, _ frame: CGRect?, writer w: Int) {
+    /// Records (or, with nil, removes) piece `id`'s frame as reported by `view`. A piece moving
+    /// between slots is a new view whose first report can come before the old view's last ones and
+    /// its disappearance: the newest view (tokens only grow) owns the frame, and a removal only
+    /// counts from the view that owns it.
+    fileprivate func set(_ id: String, _ frame: CGRect?, view: Int, writer w: Int) {
         guard w >= writer else { return }
         if w > writer {
             writer = w
             frames.removeAll()
         }
         let r = frame.flatMap { f in f.isNull || f.isInfinite || f.width < 1 || f.height < 1 ? nil : f.integral }
-        guard frames[id] != r else { return }
-        frames[id] = r
-        rects = frames.keys.sorted().compactMap { frames[$0] }
+        if let r {
+            if let owner = frames[id]?.view, view < owner { return }
+            guard frames[id]?.rect != r || frames[id]?.view != view else { return }
+            let moved = frames[id]?.rect != r
+            frames[id] = (r, view)
+            guard moved else { return }
+        } else {
+            guard let old = frames[id], old.view == view else { return }
+            frames[id] = nil
+        }
+        rects = frames.keys.sorted().compactMap { frames[$0]?.rect }
         version &+= 1
     }
 }
@@ -62,7 +75,16 @@ struct FaceObstacleWriter {
     @MainActor private static var nextGeneration = 0
 
     @MainActor
-    func set(_ id: String, _ frame: CGRect?) { obstacles.set(id, frame, writer: generation) }
+    func set(_ id: String, _ frame: CGRect?, view: Int) { obstacles.set(id, frame, view: view, writer: generation) }
+
+    /// A distinct token for each reporting view.
+    @MainActor
+    static func nextView() -> Int {
+        nextViewToken &+= 1
+        return nextViewToken
+    }
+
+    @MainActor private static var nextViewToken = 0
 }
 
 extension EnvironmentValues {
@@ -76,13 +98,15 @@ extension EnvironmentValues {
 struct FaceObstacleReport: ViewModifier {
     let id: String
     @Environment(\.faceObstacleWriter) private var writer
+    /// This view's token (see `FaceObstacles.set`).
+    @State private var view = FaceObstacleWriter.nextView()
 
     func body(content: Content) -> some View {
         content
             .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { frame in
-                writer?.set(id, frame)
+                writer?.set(id, frame, view: view)
             }
-            .onDisappear { writer?.set(id, nil) }
+            .onDisappear { writer?.set(id, nil, view: view) }
     }
 }
 
@@ -112,12 +136,14 @@ struct FaceFurniture: OptionSet, Hashable, Sendable {
 
     init(rawValue: Int) { self.rawValue = rawValue }
 
-    init(_ pieces: [FurniturePiece]) {
+    /// What `pieces` show. A minimised logs piece is only a strip of tabs: it doesn't count as
+    /// showing the logs.
+    init(_ pieces: [FurniturePiece], logsMinimized: (String) -> Bool = { _ in false }) {
         var f: FaceFurniture = []
         for p in pieces {
             switch p.kind {
             case .agents: f.insert(.agents)
-            case .logs: f.insert(.logs)
+            case .logs: if !logsMinimized(p.id) { f.insert(.logs) }
             case .questions: f.insert(.questions)
             case .clock, .system: break
             }

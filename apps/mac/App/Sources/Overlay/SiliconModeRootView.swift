@@ -119,9 +119,13 @@ private struct SiliconModeFaceLayer: View {
         let descriptor = FaceRegistry.face(preview?.faceID ?? s.faceID)
         let interval = 1.0 / max(15, s.faceFrameRate)
         let sessions = preview?.sessions ?? model.faceSessions
-        // The furniture over the face: the pieces FurnitureLayer draws.
+        // The furniture over the face: the pieces FurnitureLayer draws (a minimised logs piece
+        // shows no lines).
         let pieces = FurnitureLayer.shownPieces(settings: preview?.furnitureSource.settings ?? s, peek: questionsPeek,
                                                 hasQuestions: sessions.contains { !$0.pendingQuestions.isEmpty })
+        let furniture = FaceFurniture(pieces) { id in
+            preview?.furnitureSource.logsMinimized ?? FurnitureUIState.shared.logsMinimized(id)
+        }
         FaceLayerContent(input: FaceLayerInput(
             faceID: descriptor.id,
             sessions: sessions,
@@ -131,7 +135,7 @@ private struct SiliconModeFaceLayer: View {
             // Other displays (not focused, not built in) show the face at about 10 frames per second.
             frameInterval: fullRate ? interval : max(interval, 0.1),
             paused: paused,
-            furniture: FaceFurniture(pieces)))
+            furniture: furniture))
         .equatable()
         .id(descriptor.id)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -213,11 +217,9 @@ struct SiliconModeTopStage: View {
                 .opacity(unlockHere ? 0 : 1)
                 .allowsHitTesting(!unlockHere)
 
-            // The chrome's corners are obstacles for the face too (pucks and labels stay clear).
-            ChromeObstacleBands()
-                .environment(\.faceObstacleWriter, obstacleWriter)
-
+            // The chrome's controls are obstacles for the face too (pucks and labels stay clear).
             SiliconModeChrome(stage: stage, displayID: displayID, preview: preview)
+                .environment(\.faceObstacleWriter, obstacleWriter)
                 .modifier(OverlayChromeEntrance(shown: chromeShown))
                 .opacity(unlockHere ? 0 : 1)
                 .allowsHitTesting(!unlockHere)
@@ -251,27 +253,6 @@ struct SiliconModeTopStage: View {
             // The display that owns focus brings its window key so the PIN pad gets the keyboard.
             guard presented, preview == nil, stage.focusedDisplay == displayID else { return }
             model.overlay.focus(display: displayID)
-        }
-    }
-
-    /// The bands along the bottom edge that the chrome's controls (trailing) and lid-angle readout
-    /// (leading) sit in: the furniture keeps out of them (`FurnitureMetrics.bottomInset`), and so
-    /// does the face. Invisible and never hit-tested.
-    private struct ChromeObstacleBands: View {
-        var body: some View {
-            let m = FurnitureMetrics.self
-            ZStack {
-                Color.clear
-                    .frame(width: m.trailingWidth + m.margin, height: m.bottomInset(leading: false))
-                    .modifier(FaceObstacleReport(id: "chrome.controls"))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
-                Color.clear
-                    .frame(width: 110, height: m.bottomInset(leading: true) - 14)
-                    .modifier(FaceObstacleReport(id: "chrome.angle"))
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-            }
-            .allowsHitTesting(false)
-            .accessibilityHidden(true)
         }
     }
 
