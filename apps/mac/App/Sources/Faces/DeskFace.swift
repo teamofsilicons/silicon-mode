@@ -35,21 +35,29 @@ struct DeskFaceView: View {
     @FaceRun private var run = DeskRun()
     /// Calm scenes (Silly sipping coffee or holding up the sign) animate at `ctx.calmFrameInterval`.
     @State private var calm = false
+    /// The wall layout last seen by a frame: a change (furniture moved over the clock) redraws the room.
+    @State private var wallSeen: DeskWall?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
-
-    private var sim: DeskSim { run.sim }
-    private var clock: FacePauseClock { run.clock }
+    /// The furniture over the face: the wall clock, prints and the raised sign keep clear of it.
+    @Environment(\.faceObstacles) private var obstacles
 
     var body: some View {
-        let plan = DeskPlan(ctx: ctx)
-        // The whole room drifts a fraction of a point every couple of seconds so nothing sits on the
-        // same pixels for hours. The layers just move (no redraw), and the step is snapped, not
-        // animated: an endless implicit animation would re-render the room at display rate.
-        TimelineView(FacePeriodicSchedule(interval: DeskFaceView.driftStep, paused: ctx.paused)) { tl in
-            let d = reduceMotion ? .zero : DeskFaceView.drift(FaceBClock.seconds(clock.date(tl.date, paused: ctx.paused)))
-            layers(plan)
-                .padding(-DeskFaceView.bleed)
-                .offset(x: d.x, y: d.y)
+        let r = run
+        let _ = wallSeen
+        GeometryReader { geo in
+            let obstacles = ctx.isPreview ? nil : obstacles
+            let base = DeskPlan(ctx: ctx)
+            let wall = r.wall(for: base, size: geo.size, obstacles: obstacles)
+            let plan = wall == base.wall ? base : DeskPlan(ctx: ctx, wall: wall)
+            // The whole room drifts a fraction of a point every couple of seconds so nothing sits on the
+            // same pixels for hours. The layers just move (no redraw), and the step is snapped, not
+            // animated: an endless implicit animation would re-render the room at display rate.
+            TimelineView(FacePeriodicSchedule(interval: DeskFaceView.driftStep, paused: ctx.paused)) { tl in
+                let d = reduceMotion ? .zero : DeskFaceView.drift(FaceBClock.seconds(r.clock.date(tl.date, paused: ctx.paused)))
+                layers(plan, run: r, size: geo.size, obstacles: obstacles)
+                    .padding(-DeskFaceView.bleed)
+                    .offset(x: d.x, y: d.y)
+            }
         }
         .background(Theme.Night.background)
         .clipped()
@@ -64,20 +72,25 @@ struct DeskFaceView: View {
     }
 
     @ViewBuilder
-    private func layers(_ plan: DeskPlan) -> some View {
+    private func layers(_ plan: DeskPlan, run r: DeskRun, size: CGSize, obstacles: FaceObstacles?) -> some View {
+        let sim = r.sim, clock = r.clock
         ZStack {
             DeskSkyLayer(preview: ctx.isPreview, paused: ctx.paused, clock: clock)
-            DeskRoomLayer(theme: plan.theme, showClock: plan.showClock).equatable()
+            DeskRoomLayer(theme: plan.theme, wall: plan.wall).equatable()
             TimelineView(.animation(minimumInterval: ctx.animationInterval(calm: calm), paused: ctx.paused)) { tl in
                 let t = FaceBClock.seconds(clock.date(tl.date, paused: ctx.paused))
                 let wall = FaceBClock.wallDate(tl.date)
                 let _ = sim.advance(to: t, plan: plan, reduceMotion: reduceMotion)
+                // Furniture moves without re-rendering the face: each frame checks (cached by the
+                // obstacles' version) whether the wall layout should change.
+                let fit = r.wall(for: plan, size: size, obstacles: obstacles)
                 Canvas(rendersAsynchronously: true) { g, size in
                     DeskPainter(sim: sim, plan: plan, t: t, wall: wall, reduceMotion: reduceMotion).draw(&g, size: size)
                 } symbols: {
                     DeskSymbols(plan: plan, askCount: sim.pose == .ask ? plan.counts.needsYou : nil)
                 }
                 .onChange(of: sim.calm, initial: true) { _, quiet in calm = quiet }
+                .onChange(of: fit) { _, w in wallSeen = w }
             }
             // Static: the soft vignette over the whole room, composited, never repainted.
             DeskVignette().equatable()
@@ -85,11 +98,74 @@ struct DeskFaceView: View {
     }
 }
 
-/// Desk's run state: the simulation and the pause clock.
+/// Desk's run state: the simulation, the pause clock and the wall layout fitted to the furniture.
 @MainActor
 final class DeskRun {
     let sim = DeskSim()
     let clock = FacePauseClock()
+
+    private struct WallKey: Equatable {
+        var version: Int
+        var size: CGSize
+        var showClock: Bool
+        var board: CGRect?
+    }
+    private var wallKey: WallKey?
+    private var wallValue: DeskWall?
+
+    /// What hangs where on the walls for `plan` under the furniture (cached until the furniture,
+    /// the size or the sign changes).
+    func wall(for plan: DeskPlan, size: CGSize, obstacles: FaceObstacles?) -> DeskWall {
+        let open = DeskWall.open(showClock: plan.showClock)
+        guard let obstacles, !obstacles.rects.isEmpty, size.width > 0, size.height > 0 else { return open }
+        let lift = DeskPlan.signLift(over: plan.slots)
+        let board = lift > 0 && plan.counts.needsYou > 0 && !plan.isPanicking ? DeskPlan.signBoard.offsetBy(dx: 0, dy: -lift) : nil
+        let key = WallKey(version: obstacles.version, size: size, showClock: plan.showClock, board: board)
+        if key == wallKey, let w = wallValue { return w }
+        let w = DeskWall.fit(obstacles.rects, size: size, showClock: plan.showClock, raisedBoard: board)
+        wallKey = key
+        wallValue = w
+        return w
+    }
+}
+
+/// What hangs on the Desk room's walls, and where, so nothing bright sits under the furniture's
+/// glass: the wall clock moves to the left wall (in the print's place) when a panel covers the
+/// right one, or comes down when both are covered; a covered print comes down; and the raised "?"
+/// sign stays low when its board would ride up under a panel.
+struct DeskWall: Equatable {
+    enum Clock: Equatable { case right, left, hidden }
+    var clock: Clock
+    var leftPrint: Bool
+    var rightPrint: Bool
+    var signLow: Bool
+
+    /// Nothing covered: the clock (or, without it, a second print) on the right wall.
+    static func open(showClock: Bool) -> DeskWall {
+        DeskWall(clock: showClock ? .right : .hidden, leftPrint: true, rightPrint: !showClock, signLow: false)
+    }
+
+    /// The right wall's spot (the clock with its shadow; the small print fits inside it).
+    static let rightSpot = CGRect(x: 1414, y: 134, width: 134, height: 142)
+    /// The left wall's spot (the print with its shadow; the clock fits inside it).
+    static let leftSpot = CGRect(x: 52, y: 150, width: 136, height: 182)
+
+    @MainActor
+    static func fit(_ obstacles: [CGRect], size: CGSize, showClock: Bool, raisedBoard: CGRect?) -> DeskWall {
+        // The room is drawn `bleed` past the face's edges and drifts a few points: test generously.
+        let b = DeskFaceView.bleed
+        let space = DeskSpace(CGSize(width: size.width + 2 * b, height: size.height + 2 * b))
+        func covered(_ r: CGRect) -> Bool {
+            obstacles.blocks(space.viewRect(r).offsetBy(dx: -b, dy: -b).insetBy(dx: -8, dy: -8))
+        }
+        let right = covered(rightSpot), left = covered(leftSpot)
+        var w = DeskWall.open(showClock: showClock)
+        if showClock { w.clock = !right ? .right : !left ? .left : .hidden }
+        w.leftPrint = !left && w.clock != .left
+        w.rightPrint = !showClock && !right
+        if let raisedBoard { w.signLow = covered(raisedBoard) && !covered(DeskPlan.signBoard) }
+        return w
+    }
 }
 
 /// The Desk canvas's symbols: monitor text, chin marks and every label the painter draws, laid out
@@ -111,7 +187,7 @@ private struct DeskSymbols: View {
                     .equatable().tag(DeskSymbol.title(s.id))
             }
             switch s.state {
-            case .needsYou where plan.quietQuestions:
+            case .needsYou where plan.quietQuestion(s):
                 EmptyView()
             case .needsYou:
                 let q = s.pendingQuestions.first
@@ -145,12 +221,12 @@ private struct DeskSymbols: View {
                 EmptyView()
             }
         }
-        if plan.screens.contains(where: { $0.session.state == .needsYou }) {
-            if plan.quietQuestions {
-                DeskText(text: "?", size: 40, weight: .black, color: Color(hex: "3A2508")).equatable().tag(DeskSymbol.waitMark)
-            } else {
-                DeskText(text: "?", size: 15, weight: .black, color: Color(hex: "3A2508")).equatable().tag(DeskSymbol.cardMark)
-            }
+        let asking = plan.screens.filter { $0.session.state == .needsYou }
+        if asking.contains(where: { plan.quietQuestion($0.session) }) {
+            DeskText(text: "?", size: 40, weight: .black, color: Color(hex: "3A2508")).equatable().tag(DeskSymbol.waitMark)
+        }
+        if asking.contains(where: { !plan.quietQuestion($0.session) }) {
+            DeskText(text: "?", size: 15, weight: .black, color: Color(hex: "3A2508")).equatable().tag(DeskSymbol.cardMark)
         }
         if plan.screens.contains(where: { $0.session.state == .finished }) {
             DeskText(text: "Done", size: 15, weight: .semibold, color: Theme.Night.foreground).equatable().tag(DeskSymbol.done)
@@ -276,6 +352,9 @@ struct DeskMonitorSlot {
     /// One session, or several when extra agents stack up as tabs on the last monitor.
     let sessions: [AgentSession]
     let topRow: Bool
+    /// The column the raised "?" sign's pole runs up in front of this monitor, if it does: the
+    /// monitor's text keeps to one side of it.
+    var pole: CGRect?
 
     var screen: CGRect { CGRect(x: rect.minX + 9, y: rect.minY + 9, width: rect.width - 18, height: rect.height - 9 - 26) }
     var body: CGRect {
@@ -283,12 +362,33 @@ struct DeskMonitorSlot {
         return CGRect(x: s.minX + 12, y: s.minY + 30, width: s.width - 24, height: s.height - 38)
     }
 
-    /// Room for the title in the title bar (less when stacked agents show tabs).
-    var titleWidth: CGFloat {
+    /// Where the monitor's text goes: its body, or the wider side of it when the sign's pole runs
+    /// up in front.
+    var textBody: CGRect {
+        let b = body
+        guard let (a, z) = DeskMonitorSlot.span(b.minX, b.maxX, avoiding: pole, gap: 10) else { return b }
+        return CGRect(x: a, y: b.minY, width: z - a, height: b.height)
+    }
+
+    /// Where the title starts in the title bar.
+    var titleMinX: CGFloat { titleSpan.0 }
+
+    /// Room for the title in the title bar (less when stacked agents show tabs, or on the far side
+    /// of the sign's pole).
+    var titleWidth: CGFloat { titleSpan.1 - titleSpan.0 }
+
+    private var titleSpan: (CGFloat, CGFloat) {
         let bar = screen
-        guard sessions.count > 1 else { return bar.width - 56 }
-        let x0 = bar.maxX - 8 - CGFloat(sessions.count) * (14 + 4)
-        return x0 - bar.minX - 52
+        let end = sessions.count > 1 ? bar.maxX - 8 - CGFloat(sessions.count) * (14 + 4) - 8 : bar.maxX - 12
+        return DeskMonitorSlot.span(bar.minX + 44, end, avoiding: pole, gap: 8) ?? (bar.minX + 44, end)
+    }
+
+    /// The wider part of `a…z` left beside `column` (with `gap` around it), or nil when the
+    /// column doesn't cross it.
+    static func span(_ a: CGFloat, _ z: CGFloat, avoiding column: CGRect?, gap: CGFloat) -> (CGFloat, CGFloat)? {
+        guard let c = column, c.minX - gap < z, c.maxX + gap > a else { return nil }
+        let left = (a, min(z, c.minX - gap)), right = (max(a, c.maxX + gap), z)
+        return right.1 - right.0 > left.1 - left.0 ? right : left
     }
 
     func current(_ t: Double) -> (AgentSession?, Int) {
@@ -326,13 +426,16 @@ struct DeskPlan {
     let quietQuestions: Bool
     /// How far the "?" sign is raised (on a longer pole) so it rides above the monitors' screens.
     let signLift: CGFloat
+    /// What hangs on the walls, and where, so nothing sits under the furniture (`DeskWall`).
+    let wall: DeskWall
 
-    init(ctx: FaceContext) {
+    init(ctx: FaceContext, wall: DeskWall? = nil) {
         theme = ctx.string("room", "night")
         palette = FBStyle.character(ctx.string("mascot", "silicon"))
         showText = ctx.bool("monitorText", true) && !ctx.isPreview
         quietLogs = ctx.furniture.contains(.logs)
         quietQuestions = ctx.furniture.contains(.questions)
+        self.wall = wall ?? .open(showClock: ctx.showClock)
         showClock = ctx.showClock
         isPreview = ctx.isPreview
         isPanicking = ctx.isPanicking
@@ -355,19 +458,32 @@ struct DeskPlan {
         }
         let rects = DeskPlan.monitorRects(max(groups.count, 1))
         if groups.isEmpty { groups = [[]] }
-        slots = zip(rects, groups).map { DeskMonitorSlot(rect: $0.0.rect, sessions: $0.1, topRow: $0.0.top) }
-        let lift = DeskPlan.signLift(over: slots)
+        var slots = zip(rects, groups).map { DeskMonitorSlot(rect: $0.0.rect, sessions: $0.1, topRow: $0.0.top) }
+        // Lower the sign again when the raised board would sit under the furniture.
+        let lift = self.wall.signLow ? 0 : DeskPlan.signLift(over: slots)
         signLift = lift
+        // While Silly holds the raised sign up (someone needs you), its pole runs up in front of
+        // the monitors: their text keeps to one side of it.
+        if lift > 0, counts.needsYou > 0, !isPanicking {
+            for i in slots.indices where slots[i].screen.minX < DeskPlan.signPole.maxX && slots[i].screen.maxX > DeskPlan.signPole.minX {
+                slots[i].pole = DeskPlan.signPole
+            }
+        }
+        self.slots = slots
         var specs: [DeskScreenSpec] = []
         for slot in slots {
             let card = DeskPlan.cardRect(slot, signLift: lift)
             for s in slot.sessions {
-                specs.append(DeskScreenSpec(id: s.id, session: s, width: slot.body.width, titleWidth: slot.titleWidth,
-                                            cardWidth: card.width, bannerWidth: slot.screen.width - 24))
+                specs.append(DeskScreenSpec(id: s.id, session: s, width: slot.textBody.width, titleWidth: slot.titleWidth,
+                                            cardWidth: card.width, bannerWidth: slot.textBody.width))
             }
         }
         screens = specs
     }
+
+    /// A monitor that needs you goes quiet (a waiting signal, no question text) when its question
+    /// is already on a card in the furniture.
+    func quietQuestion(_ s: AgentSession) -> Bool { quietQuestions && !s.pendingQuestions.isEmpty }
 
     /// The column the raised sign's pole runs up (illustration space, with its sway): it rises
     /// from Silly's right hand, in front of the monitors.
@@ -546,7 +662,11 @@ struct DeskPainter {
         let dark = sim.darkness(wall)
 
         drawFairyLights(&c, dark: dark)
-        if plan.showClock { drawClock(&c) }
+        switch plan.wall.clock {
+        case .right: drawClock(&c, at: DeskGeo.clockCenter)
+        case .left: drawClock(&c, at: DeskGeo.leftClockCenter)
+        case .hidden: break
+        }
 
         // Light spill from the screens onto wall and desk.
         for slot in plan.slots {
@@ -718,7 +838,7 @@ struct DeskPainter {
             }
         }
         if slot.titleWidth > 20 {
-            drawSymbol(&c, DeskSymbol.title(s.id), at: CGPoint(x: bar.minX + 44, y: bar.minY + 3.5), anchor: .topLeading)
+            drawSymbol(&c, DeskSymbol.title(s.id), at: CGPoint(x: slot.titleMinX, y: bar.minY + 3.5), anchor: .topLeading)
         }
         if s.state == .working && !reduceMotion {
             // A tiny spinner of dots at the right of the bar.
@@ -732,7 +852,7 @@ struct DeskPainter {
     }
 
     private func drawScreenContent(_ c: inout GraphicsContext, _ slot: DeskMonitorSlot, _ s: AgentSession, tint: Color) {
-        let body = slot.body
+        let body = slot.textBody
         guard let sym = c.resolveSymbol(id: "text:" + s.id) else { return }
         var bc = c
         bc.clip(to: Path(CGRect(x: body.minX - 4, y: body.minY - 4, width: body.width + 8, height: body.height + 8)))
@@ -777,11 +897,11 @@ struct DeskPainter {
     }
 
     private func drawOverlay(_ c: inout GraphicsContext, _ slot: DeskMonitorSlot, _ s: AgentSession) {
-        let body = slot.body
+        let body = slot.textBody
         let scr = slot.screen
         let since = sim.now - (sim.stateSince[s.id] ?? sim.now)
         switch s.state {
-        case .needsYou where plan.quietQuestions:
+        case .needsYou where plan.quietQuestion(s):
             drawWaiting(&c, slot, since: since)
         case .needsYou:
             let q = s.pendingQuestions.first
@@ -843,7 +963,7 @@ struct DeskPainter {
         case .error:
             let banner = CGRect(x: scr.minX, y: scr.maxY - 30, width: scr.width, height: 30)
             c.fill(Path(banner), with: .color(Theme.Night.danger.opacity(0.18)))
-            drawSymbol(&c, DeskSymbol.error(s.id), at: CGPoint(x: banner.minX + 12, y: banner.minY + 7), anchor: .topLeading)
+            drawSymbol(&c, DeskSymbol.error(s.id), at: CGPoint(x: body.minX, y: banner.minY + 7), anchor: .topLeading)
         case .working:
             break
         }
@@ -901,8 +1021,8 @@ struct DeskPainter {
 
     // MARK: Room extras
 
-    private func drawClock(_ c: inout GraphicsContext) {
-        let cc = DeskGeo.clockCenter, R = DeskGeo.clockR
+    private func drawClock(_ c: inout GraphicsContext, at cc: CGPoint) {
+        let R = DeskGeo.clockR
         c.fill(Path(ellipseIn: CGRect(x: cc.x - R + 4, y: cc.y - R + 9, width: R * 2, height: R * 2)), with: .color(.black.opacity(0.28)))
         c.fill(Path(ellipseIn: CGRect(x: cc.x - R, y: cc.y - R, width: R * 2, height: R * 2)), with: .color(Color(hex: "2C2833")))
         let f = R - 7

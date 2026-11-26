@@ -46,7 +46,7 @@ struct ChompFaceView: View {
                 let _ = sim.setFurniture(plan.isPreview ? [] : obstacles?.rects ?? [], version: obstacles?.version ?? -1, plan: plan)
                 let _ = sim.advance(to: t, plan: plan)
                 let labels = sim.labelPellets(plan: plan)
-                let statuses = plan.isPreview ? [] : sim.headerSessions.compactMap(ChompStatusSpec.init)
+                let statuses = plan.isPreview ? [] : sim.headerSessions.compactMap { ChompStatusSpec($0, maxWidth: sim.statusWidth($0, plan: plan)) }
                 // Opaque (the painter fills the night base first); RenderBox runs off the main thread.
                 Canvas(opaque: true, rendersAsynchronously: true) { g, size in
                     ChompPainter(sim: sim, plan: plan, t: t, wall: wall, labels: labels).draw(&g, size: size)
@@ -85,10 +85,10 @@ struct ChompFaceView: View {
                             .equatable().tag(tag)
                     }
                     ForEach(statuses, id: \.symbolID) { st in
-                        ChompText(text: st.title, size: 15 * plan.u, weight: .semibold, ink: .state(st.state))
+                        ChompText(text: st.title, size: 15 * plan.u, weight: .semibold, ink: .state(st.state), maxWidth: st.maxWidth)
                             .equatable().tag(ChompSymbol.statusTitle(st.id))
                         if let detail = st.detail {
-                            ChompText(text: detail, size: 13 * plan.u, weight: .regular, ink: .detail)
+                            ChompText(text: detail, size: 13 * plan.u, weight: .regular, ink: .detail, maxWidth: st.maxWidth)
                                 .equatable().tag(ChompSymbol.statusDetail(st.id))
                         }
                     }
@@ -146,13 +146,37 @@ struct ChompText: View, Equatable {
     let size: CGFloat
     let weight: Theme.Weight
     let ink: Ink
+    /// Longer text is truncated to this width with an ellipsis (nil: always its full width).
+    var maxWidth: CGFloat?
 
     var body: some View {
-        Text(text)
+        let line = Text(text)
             .font(Theme.allo(size, weight))
             .foregroundStyle(ink.color)
             .lineLimit(1)
-            .fixedSize()
+        if let maxWidth {
+            ChompWidthCap(maxWidth: maxWidth) { line.truncationMode(.tail) }
+        } else {
+            line.fixedSize()
+        }
+    }
+}
+
+/// Lays its content out at its ideal width, or at `maxWidth` when that is narrower (a line of
+/// text then truncates instead of running past it). Canvas symbols get no size proposal, so a
+/// plain `frame(maxWidth:)` wouldn't truncate.
+struct ChompWidthCap: Layout {
+    let maxWidth: CGFloat
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let s = subviews.first else { return .zero }
+        let ideal = s.sizeThatFits(.unspecified)
+        guard ideal.width > maxWidth else { return ideal }
+        return s.sizeThatFits(ProposedViewSize(width: max(maxWidth, 1), height: nil))
+    }
+
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        subviews.first?.place(at: bounds.origin, proposal: ProposedViewSize(width: bounds.width, height: bounds.height))
     }
 }
 
@@ -333,10 +357,13 @@ struct ChompStatusSpec: Identifiable, Equatable {
     let title: String
     let detail: String?
 
+    /// Room for the text beside the lane's prop (in symbol points): longer lines truncate.
+    let maxWidth: CGFloat?
+
     /// A Canvas-unique identity (the lane headers already use the session ids).
     var symbolID: String { "chomp.status:" + id }
 
-    init?(_ s: AgentSession) {
+    init?(_ s: AgentSession, maxWidth: CGFloat? = nil) {
         guard s.state != .working else { return nil }
         let last = s.recentEvents.last.map { FBEventKind.shortText($0, max: 80) }
         let (title, detail): (String, String?) = switch s.state {
@@ -348,6 +375,7 @@ struct ChompStatusSpec: Identifiable, Equatable {
         }
         id = s.id
         state = s.state
+        self.maxWidth = maxWidth
         self.title = FB.clip(title, 48)
         self.detail = detail.flatMap { $0.isEmpty ? nil : FB.clip($0, 80) }
     }
@@ -449,6 +477,15 @@ final class ChompSim {
         let need = plan.headerW + 66 * (r.height / 120) + 0.47 * r.height + 220 * plan.cu
         guard let w = spans.max(by: { $0.1 - $0.0 < $1.1 - $1.0 }), w.1 - w.0 >= need else { return r }
         return CGRect(x: w.0, y: r.minY, width: w.1 - w.0, height: r.height)
+    }
+
+    /// How wide a stopped lane's status text may be (in symbol points, at `plan.u`): from beside
+    /// its prop to the end of the conveyor of the lane it is easing to.
+    func statusWidth(_ s: AgentSession, plan: ChompPlan) -> CGFloat? {
+        guard s.state != .working, let lane = lanes[s.id], lane.target.width > 0, plan.u > 0 else { return nil }
+        let geo = ChompLaneGeo(rect: lane.target, headerW: plan.ambient ? 0 : plan.headerW)
+        let maxW = geo.rightX - ChompPainter.statusX(s.state, geo)
+        return max(1, floor(maxW * plan.u / geo.u))
     }
 
     static func ambient(_ k: Int, seed: Int) -> ChompAmbient {
@@ -1099,11 +1136,7 @@ struct ChompPainter {
     private func statusLayout(_ g: inout GraphicsContext, _ s: AgentSession, _ geo: ChompLaneGeo, since: Double) -> StatusLayout? {
         guard s.state != .working, !plan.isPreview else { return nil }
         let u = geo.u
-        let x: CGFloat = switch s.state {
-        case .needsYou: geo.mouthX + 0.76 * geo.laneH + 22 * u
-        case .finished: geo.mouthX + 0.82 * geo.laneH + 26 * u
-        default: geo.mouthX + 0.42 * geo.laneH
-        }
+        let x = Self.statusX(s.state, geo)
         let maxW = geo.rightX - x
         guard maxW > 60 * u, let title = g.resolveSymbol(id: ChompSymbol.statusTitle(s.id)) else { return nil }
         let detail = g.resolveSymbol(id: ChompSymbol.statusDetail(s.id))
@@ -1112,13 +1145,22 @@ struct ChompPainter {
         return StatusLayout(x: x, width: min(w, maxW), scale: k, maxWidth: maxW, title: title, detail: detail)
     }
 
+    /// Where a stopped lane's status text starts: just past its prop.
+    static func statusX(_ state: AgentState, _ geo: ChompLaneGeo) -> CGFloat {
+        switch state {
+        case .needsYou: geo.mouthX + 0.76 * geo.laneH + 22 * geo.u
+        case .finished: geo.mouthX + 0.82 * geo.laneH + 26 * geo.u
+        default: geo.mouthX + 0.42 * geo.laneH
+        }
+    }
+
     private func drawStatus(_ g: inout GraphicsContext, _ st: StatusLayout, _ geo: ChompLaneGeo, since: Double) {
         let u = geo.u
         let slide = CGFloat(1 - FB.smooth((since - 0.25) / 0.35)) * 14 * u
         let y = geo.mouthY + 2 * u
         var c = g
         c.opacity = FB.smooth((since - 0.25) / 0.35)
-        // Long lines are cut at the conveyor's end (the old text rect did the same).
+        // Lines are truncated to the lane's target; the clip only trims them while it is still easing wider.
         c.clip(to: Path(CGRect(x: st.x + slide, y: y - 26 * u, width: st.maxWidth + 2, height: 52 * u)))
         drawScaled(&c, st.title, at: CGPoint(x: st.x + slide, y: y - 22 * u), anchor: .topLeading, scale: st.scale)
         if let d = st.detail {

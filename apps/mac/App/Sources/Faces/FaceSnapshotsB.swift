@@ -75,6 +75,11 @@ enum FaceSnapshotsB {
         out.append(item("furnished-bounce-busy", time: 11) { furnished("bounce", FaceBSamples.busy + FaceBSamples.sample) })
         out.append(item("furnished-chomp-busy", time: 9) { furnished("chomp", FaceBSamples.busy + FaceBSamples.sample) })
         out.append(item("furnished-desk-hidden", time: 6) { furnished("desk", FaceBSamples.sample, hidden: true) })
+        // Silly's raised sign: its pole runs up in front of a monitor whose text keeps to one side.
+        let asking = FaceBSamples.sample.filter { $0.state == .needsYou }
+        out.append(item("desk-pair-ask-t6", time: 6) { face(desk, [FaceBSamples.working(0)] + asking) })
+        out.append(item("desk-one-ask-t6", time: 6) { face(desk, asking) })
+        out.append(item("furnished-desk-pair", time: 6) { furnished("desk", [FaceBSamples.working(0)] + asking) })
         return out
     }
 

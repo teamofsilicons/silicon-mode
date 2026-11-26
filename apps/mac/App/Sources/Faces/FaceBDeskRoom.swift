@@ -51,6 +51,8 @@ enum DeskGeo {
     static let deskBottom: CGFloat = 628
     static let clockCenter = CGPoint(x: 1480, y: 200)
     static let clockR: CGFloat = 62
+    /// The wall clock on the left wall instead (in the left print's place).
+    static let leftClockCenter = CGPoint(x: 120, y: 238)
     static let mugOnDesk = CGPoint(x: 1092, y: 597)
     /// Mascot: body bottom-centre (sitting on the stool seat).
     static let seat = CGPoint(x: 800, y: 676)
@@ -135,20 +137,21 @@ struct DeskTheme {
 /// Everything in the room that doesn't move. Redrawn only when the theme, clock option or size change.
 struct DeskRoomLayer: View, Equatable {
     let theme: String
-    let showClock: Bool
+    /// Which prints hang on the walls (none under the furniture).
+    let wall: DeskWall
 
     var body: some View {
         Canvas { g, size in
             let space = DeskSpace(size)
             space.apply(&g)
-            DeskRoomPainter(th: DeskTheme.named(theme), showClock: showClock, visible: space.visible).draw(&g)
+            DeskRoomPainter(th: DeskTheme.named(theme), wall: wall, visible: space.visible).draw(&g)
         }
     }
 }
 
 struct DeskRoomPainter {
     let th: DeskTheme
-    let showClock: Bool
+    let wall: DeskWall
     let visible: CGRect
 
     func draw(_ g: inout GraphicsContext) {
@@ -284,8 +287,22 @@ struct DeskRoomPainter {
     }
 
     private func drawPoster(_ g: inout GraphicsContext) {
-        // A framed print on the left wall (a calm silicon-gradient abstract).
+        // A framed print on the left wall (a calm silicon-gradient abstract), unless the wall
+        // clock hangs there or the furniture covers it.
         let r = CGRect(x: 52, y: 150, width: 136, height: 176)
+        if wall.leftPrint { drawPrint(&g, r) }
+        if wall.rightPrint {
+            // Without the wall clock, a second small print balances the right wall.
+            let r2 = CGRect(x: 1420, y: 140, width: 120, height: 120)
+            g.fill(Path(roundedRect: r2.offsetBy(dx: 0, dy: 6), cornerRadius: 6), with: .color(.black.opacity(0.25)))
+            g.fill(Path(roundedRect: r2, cornerRadius: 6), with: .color(th.frameDark))
+            let a2 = r2.insetBy(dx: 12, dy: 12)
+            g.fill(Path(roundedRect: a2, cornerRadius: 3), with: .color(Color(hex: "7D9BFF").opacity(0.55)))
+            g.fill(Path(ellipseIn: a2.insetBy(dx: 22, dy: 22)), with: .color(Color(hex: "EDCAA3").opacity(0.8)))
+        }
+    }
+
+    private func drawPrint(_ g: inout GraphicsContext, _ r: CGRect) {
         g.fill(Path(roundedRect: r.offsetBy(dx: 0, dy: 6), cornerRadius: 6), with: .color(.black.opacity(0.25)))
         g.fill(Path(roundedRect: r, cornerRadius: 6), with: .color(th.frameDark))
         let art = r.insetBy(dx: 12, dy: 12)
@@ -296,15 +313,6 @@ struct DeskRoomPainter {
         gg.clip(to: Path(art))
         gg.fill(Path(ellipseIn: CGRect(x: art.midX - 30, y: art.minY + 34, width: 60, height: 60)), with: .color(.white.opacity(0.35)))
         gg.fill(Path(CGRect(x: art.minX, y: art.maxY - 44, width: art.width, height: 44)), with: .color(Color(hex: "1B1A1F").opacity(0.22)))
-        if !showClock {
-            // Without the wall clock, a second small print balances the right wall.
-            let r2 = CGRect(x: 1420, y: 140, width: 120, height: 120)
-            g.fill(Path(roundedRect: r2.offsetBy(dx: 0, dy: 6), cornerRadius: 6), with: .color(.black.opacity(0.25)))
-            g.fill(Path(roundedRect: r2, cornerRadius: 6), with: .color(th.frameDark))
-            let a2 = r2.insetBy(dx: 12, dy: 12)
-            g.fill(Path(roundedRect: a2, cornerRadius: 3), with: .color(Color(hex: "7D9BFF").opacity(0.55)))
-            g.fill(Path(ellipseIn: a2.insetBy(dx: 22, dy: 22)), with: .color(Color(hex: "EDCAA3").opacity(0.8)))
-        }
     }
 
     private func drawFloorPlant(_ g: inout GraphicsContext) {
