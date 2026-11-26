@@ -32,6 +32,8 @@ struct ChompFaceView: View {
     /// Calm scenes (every lane stopped and settled) animate at `ctx.calmFrameInterval`.
     @State private var calm = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The furniture over the face: lanes make room for it, the clock moves out from under it.
+    @Environment(\.faceObstacles) private var obstacles
 
     var body: some View {
         let r = run
@@ -41,6 +43,7 @@ struct ChompFaceView: View {
             TimelineView(.animation(minimumInterval: ctx.animationInterval(calm: calm), paused: ctx.paused)) { tl in
                 let t = FaceBClock.seconds(clock.date(tl.date, paused: ctx.paused))
                 let wall = FaceBClock.wallDate(tl.date)
+                let _ = sim.setFurniture(plan.isPreview ? [] : obstacles?.rects ?? [], version: obstacles?.version ?? -1, plan: plan)
                 let _ = sim.advance(to: t, plan: plan)
                 let labels = sim.labelPellets(plan: plan)
                 let statuses = plan.isPreview ? [] : sim.headerSessions.compactMap(ChompStatusSpec.init)
@@ -417,6 +420,37 @@ final class ChompSim {
     /// Sessions that need a header symbol (shown + fading out).
     var headerSessions: [AgentSession] { order.compactMap { lanes[$0]?.session } }
 
+    /// Furniture frames over the face, with room around them (window = canvas coordinates).
+    private(set) var furniture: [CGRect] = []
+    private var furnitureVersion = -1
+
+    func setFurniture(_ rects: [CGRect], version: Int, plan: ChompPlan) {
+        guard version != furnitureVersion else { return }
+        furnitureVersion = version
+        furniture = rects.map { $0.insetBy(dx: -16 * plan.cu, dy: -12 * plan.cu) }
+    }
+
+    /// A lane's rect shortened to the widest stretch of its row that no furniture covers, so the
+    /// header and conveyor stay readable (the lane eases there). Unchanged when that would leave
+    /// too short a lane: then it runs under the glass rather than becoming unreadable.
+    func fit(_ r: CGRect, plan: ChompPlan) -> CGRect {
+        guard !furniture.isEmpty, !plan.isPreview, r.width > 0 else { return r }
+        var spans: [(CGFloat, CGFloat)] = [(r.minX, r.maxX)]
+        for p in furniture where p.minY < r.maxY && p.maxY > r.minY {
+            spans = spans.flatMap { a, b -> [(CGFloat, CGFloat)] in
+                guard p.maxX > a, p.minX < b else { return [(a, b)] }
+                var out: [(CGFloat, CGFloat)] = []
+                if p.minX > a { out.append((a, p.minX)) }
+                if p.maxX < b { out.append((p.maxX, b)) }
+                return out
+            }
+        }
+        // Header, chomper and at least a short conveyor (see ChompLaneGeo).
+        let need = plan.headerW + 66 * (r.height / 120) + 0.47 * r.height + 220 * plan.cu
+        guard let w = spans.max(by: { $0.1 - $0.0 < $1.1 - $1.0 }), w.1 - w.0 >= need else { return r }
+        return CGRect(x: w.0, y: r.minY, width: w.1 - w.0, height: r.height)
+    }
+
     static func ambient(_ k: Int, seed: Int) -> ChompAmbient {
         let h = FB.hash(k, seed)
         if h < 0.17 { return .none }
@@ -505,7 +539,7 @@ final class ChompSim {
     }
 
     private func ensure(_ id: String, session: AgentSession?, plan: ChompPlan, first: Bool) {
-        let target = plan.targets[id] ?? .zero
+        let target = fit(plan.targets[id] ?? .zero, plan: plan)
         let state = session?.state ?? .working
         let wantFront = plan.isPanicking || state != .working
         let lane: ChompLane
@@ -662,7 +696,7 @@ struct ChompPainter {
             drawLane(&lg, lane)
         }
         if plan.ambient, let lane = sim.lanes[ChompFace.ambientID] { drawAmbientCaption(&w, lane) }
-        if plan.hidden > 0, let last = plan.shown.last, let r = plan.targets[last.id],
+        if plan.hidden > 0, let last = plan.shown.last, let r = sim.lanes[last.id]?.target ?? plan.targets[last.id],
            let more = w.resolveSymbol(id: ChompSymbol.more) {
             w.draw(more, at: CGPoint(x: r.maxX - 4 * plan.cu, y: r.maxY + 14 * plan.cu), anchor: .topTrailing)
         }
@@ -692,11 +726,21 @@ struct ChompPainter {
 
     private func drawClock(_ g: inout GraphicsContext, W: CGFloat, H: CGFloat) {
         let cu = plan.cu
-        let x = W - plan.marginX, y = H * (plan.isPreview ? 0.04 : 0.06)
+        let y = H * (plan.isPreview ? 0.04 : 0.06)
         guard let time = g.resolveSymbol(id: ChompSymbol.clockTime) else { return }
-        g.draw(time, at: CGPoint(x: x, y: y), anchor: .topTrailing)
-        if !plan.isPreview, let date = g.resolveSymbol(id: ChompSymbol.clockDate) {
-            g.draw(date, at: CGPoint(x: x, y: y + time.size.height + 2 * cu), anchor: .topTrailing)
+        let date = plan.isPreview ? nil : g.resolveSymbol(id: ChompSymbol.clockDate)
+        let w = max(time.size.width, date?.size.width ?? 0)
+        let h = time.size.height + (date.map { $0.size.height + 2 * cu } ?? 0)
+        // Top trailing, unless furniture sits there: then top leading, then top centre.
+        let spots: [(x: CGFloat, anchor: UnitPoint, minX: CGFloat)] = [
+            (W - plan.marginX, .topTrailing, W - plan.marginX - w),
+            (plan.marginX, .topLeading, plan.marginX),
+            (W / 2, .top, W / 2 - w / 2),
+        ]
+        let spot = spots.first { s in !sim.furniture.blocks(CGRect(x: s.minX, y: y, width: w, height: h)) } ?? spots[0]
+        g.draw(time, at: CGPoint(x: spot.x, y: y), anchor: spot.anchor)
+        if let date {
+            g.draw(date, at: CGPoint(x: spot.x, y: y + time.size.height + 2 * cu), anchor: spot.anchor)
         }
     }
 

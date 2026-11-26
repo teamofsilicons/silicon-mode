@@ -57,6 +57,7 @@ struct FurnitureLayer: View {
             ForEach(ordered) { p in
                 FurniturePieceView(piece: p.piece, budget: p.height, width: p.width, slot: slot, preview: preview)
                     .equatable()
+                    .modifier(FaceObstacleReport(id: p.id))
                     .frame(width: p.width, alignment: Alignment(horizontal: h, vertical: slot.isTop ? .top : .bottom))
                     .modifier(FurnitureCap(height: p.height))
                     .transition(.opacity.combined(with: .scale(scale: 0.97, anchor: slot.unitAnchor)))

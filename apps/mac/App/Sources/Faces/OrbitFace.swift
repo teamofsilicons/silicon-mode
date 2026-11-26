@@ -31,6 +31,8 @@ struct OrbitFaceView: View {
     @State private var calm = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.displayScale) private var displayScale
+    /// The furniture over the face: planet labels are placed clear of it.
+    @Environment(\.faceObstacles) private var obstacles
 
     var body: some View {
         let r = run
@@ -53,8 +55,10 @@ struct OrbitFaceView: View {
                     starfield: ctx.bool("starfield", true), reduceMotion: reduceMotion,
                     panicking: ctx.isPanicking, preview: ctx.isPreview, labels: !ctx.isPreview)
                 // Opaque: the night base is painted inside; the RenderBox pass runs off the main thread.
+                let furniture = ctx.isPreview ? [] : obstacles?.rects(margin: 10 * u) ?? []
                 Canvas(opaque: true, rendersAsynchronously: true) { g, sz in
-                    OrbitRenderer(config: config, planets: planets, phases: phases, blurred: blurred).draw(&g, size: sz, t: t)
+                    OrbitRenderer(config: config, planets: planets, phases: phases, blurred: blurred, furniture: furniture)
+                        .draw(&g, size: sz, t: t)
                 } symbols: {
                     OrbitCoreLabel(minute: minute, counts: ctx.counts, showClock: ctx.showClock, unit: u, preview: ctx.isPreview)
                         .equatable()
@@ -268,6 +272,8 @@ struct OrbitRenderer {
     let phases: OrbitPhases
     /// Pre-blurred marks by planet id (see `OrbitBlurCache`); others use the "blur:" symbol.
     var blurred: [String: Image] = [:]
+    /// Furniture frames (with some room around them): labels never go under them.
+    var furniture: [CGRect] = []
 
     /// Things slower than this (points per second, at unit 1) look the same at 20 fps.
     static let calmSpeed = 62.0
@@ -381,10 +387,12 @@ struct OrbitRenderer {
     }
 
     /// Places labels by priority (needs-you, then nearest), on the side away from the core, and
-    /// hides those that would collide with the core, a planet, another label or the screen edge.
+    /// hides those that would collide with the core, a planet, another label, the furniture or the
+    /// screen edge.
     private func layoutLabels(_ g: GraphicsContext, _ bodies: [Body], size: CGSize, center: CGPoint, coreR: Double, t: Double) -> [String: LabelSpot] {
         let u = Double(config.unit)
         var taken: [CGRect] = [CGRect(x: center.x - coreR * 1.2, y: center.y - coreR * 1.2, width: coreR * 2.4, height: coreR * 2.4)]
+        taken += furniture
         for b in bodies {
             let r = planetRadius(b)
             taken.append(CGRect(x: b.pos.x - r, y: b.pos.y - r, width: r * 2, height: r * 2))

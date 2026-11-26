@@ -26,6 +26,9 @@ struct DeskMascot {
         var ledBlink: Double
         var askCount: Int
         var blink: Double
+        /// How much longer the "?" sign's stick is, so the board rides above the monitors' screens
+        /// instead of covering what they show.
+        var signLift: CGFloat = 0
     }
 
     // Body box in local space; origin is the seat (body bottom centre).
@@ -314,7 +317,7 @@ struct DeskMascot {
         if raisedL { arm(&c, from: CGPoint(x: -80, y: -92 - stretch), to: handL) }
         if raisedR { arm(&c, from: CGPoint(x: 80, y: -92 - stretch), to: handR) }
         if let mug { DeskMascot.drawMug(&c, at: CGPoint(x: mug.x + 4, y: mug.y + 16), t: t, steam: steam) ; drawHandOver(&c, mug) }
-        if sign { drawSign(&c, hand: handR, count: p.askCount) }
+        if sign { drawSign(&c, hand: handR, count: p.askCount, lift: p.signLift) }
         if p.pose == .celebrate && !reduceMotion { drawSparkles(&c) }
         if p.pose == .panic { drawExclaim(&c) }
     }
@@ -323,15 +326,16 @@ struct DeskMascot {
         c.fill(Path(ellipseIn: CGRect(x: h.x - 12, y: h.y - 12, width: 24, height: 24)), with: .color(pal.top))
     }
 
-    private func drawSign(_ c: inout GraphicsContext, hand: CGPoint, count: Int) {
+    private func drawSign(_ c: inout GraphicsContext, hand: CGPoint, count: Int, lift: CGFloat) {
         var s = c
-        let sway = reduceMotion ? 0 : sin(t * 2.2) * 0.06
+        // A long pole sways less.
+        let sway = reduceMotion ? 0 : sin(t * 2.2) * 0.06 * Double(104 / (104 + lift))
         s.translateBy(x: hand.x, y: hand.y)
         s.rotate(by: .radians(sway))
         // Stick
-        s.fill(Path(roundedRect: CGRect(x: -4, y: -96, width: 8, height: 104), cornerRadius: 4), with: .color(Color(hex: "9A7652")))
+        s.fill(Path(roundedRect: CGRect(x: -4, y: -96 - lift, width: 8, height: 104 + lift), cornerRadius: 4), with: .color(Color(hex: "9A7652")))
         // Board
-        let board = CGRect(x: -76, y: -186, width: 152, height: 100)
+        let board = CGRect(x: -76, y: -186 - lift, width: 152, height: 100)
         s.fill(Path(roundedRect: board.offsetBy(dx: 0, dy: 7), cornerRadius: 20, style: .continuous), with: .color(Color(hex: "9A6B1E")))
         s.fill(Path(roundedRect: board, cornerRadius: 20, style: .continuous),
                with: .linearGradient(Gradient(colors: [Color(hex: "F5D27F"), Color(hex: "E0A845")]),

@@ -5,6 +5,10 @@ import SiliconModeKit
 /// that agent's real recent events scrolling by; the window behind follows the real time of day.
 /// Silly types while agents work, spins around holding a "?" sign when one needs you, throws a tiny
 /// party when one finishes, and sips coffee and stretches when everything is quiet.
+///
+/// While the furniture shows the logs and the question cards, the monitors don't repeat them: they
+/// go ambient (log lines as abstract bars, a waiting signal instead of the question). With the
+/// furniture hidden they show the real text again.
 enum DeskFace {
     static let descriptor = FaceDescriptor(
         id: "desk",
@@ -98,7 +102,7 @@ private struct DeskSymbols: View {
     var body: some View {
         ForEach(plan.screens) { spec in
             let s = spec.session
-            DeskScreenLines(session: s, width: spec.width, showText: plan.showText)
+            DeskScreenLines(session: s, width: spec.width, showText: plan.showText && !plan.quietLogs)
                 .equatable()
                 .tag(DeskSymbol.text(s.id))
             FaceAgentMark(s, size: 15).equatable().tag(DeskSymbol.mark(s.id))
@@ -107,6 +111,8 @@ private struct DeskSymbols: View {
                     .equatable().tag(DeskSymbol.title(s.id))
             }
             switch s.state {
+            case .needsYou where plan.quietQuestions:
+                EmptyView()
             case .needsYou:
                 let q = s.pendingQuestions.first
                 DeskText(text: q?.title ?? "Needs you", size: 13.5, weight: .semibold, color: Theme.Night.warning,
@@ -127,12 +133,12 @@ private struct DeskSymbols: View {
                         .equatable().tag(DeskSymbol.button(s.id, 1))
                 }
             case .finished:
-                if plan.showText, let last = s.recentEvents.last {
+                if plan.showText, !plan.quietLogs, let last = s.recentEvents.last {
                     DeskText(text: FB.clip(last.text, 44), size: 11.5, weight: .regular, color: Theme.Night.muted)
                         .equatable().tag(DeskSymbol.last(s.id))
                 }
             case .error:
-                DeskText(text: "✕  " + FB.clip(s.recentEvents.last?.text ?? "Error", 48), size: 12, weight: .medium,
+                DeskText(text: "✕  " + (plan.quietLogs ? "Error" : FB.clip(s.recentEvents.last?.text ?? "Error", 48)), size: 12, weight: .medium,
                          color: Theme.Night.danger, width: spec.bannerWidth)
                     .equatable().tag(DeskSymbol.error(s.id))
             case .working, .idle:
@@ -140,7 +146,11 @@ private struct DeskSymbols: View {
             }
         }
         if plan.screens.contains(where: { $0.session.state == .needsYou }) {
-            DeskText(text: "?", size: 15, weight: .black, color: Color(hex: "3A2508")).equatable().tag(DeskSymbol.cardMark)
+            if plan.quietQuestions {
+                DeskText(text: "?", size: 40, weight: .black, color: Color(hex: "3A2508")).equatable().tag(DeskSymbol.waitMark)
+            } else {
+                DeskText(text: "?", size: 15, weight: .black, color: Color(hex: "3A2508")).equatable().tag(DeskSymbol.cardMark)
+            }
         }
         if plan.screens.contains(where: { $0.session.state == .finished }) {
             DeskText(text: "Done", size: 15, weight: .semibold, color: Theme.Night.foreground).equatable().tag(DeskSymbol.done)
@@ -177,6 +187,7 @@ enum DeskSymbol {
     static func last(_ id: String) -> String { "last:" + id }
     static func error(_ id: String) -> String { "error:" + id }
     static let cardMark = "desk.card.mark"
+    static let waitMark = "desk.wait.mark"
     static let done = "desk.done"
     static let idle = "desk.idle"
     static let screensaverTitle = "desk.screensaver.title"
@@ -309,11 +320,19 @@ struct DeskPlan {
     let slots: [DeskMonitorSlot]
     let screens: [DeskScreenSpec]
     let counts: AgentCounts
+    /// The logs furniture is up: monitors show their lines as abstract bars, not the text again.
+    let quietLogs: Bool
+    /// The question cards are up: a monitor that needs you shows a waiting signal, not the question.
+    let quietQuestions: Bool
+    /// How far the "?" sign is raised (on a longer pole) so it rides above the monitors' screens.
+    let signLift: CGFloat
 
     init(ctx: FaceContext) {
         theme = ctx.string("room", "night")
         palette = FBStyle.character(ctx.string("mascot", "silicon"))
         showText = ctx.bool("monitorText", true) && !ctx.isPreview
+        quietLogs = ctx.furniture.contains(.logs)
+        quietQuestions = ctx.furniture.contains(.questions)
         showClock = ctx.showClock
         isPreview = ctx.isPreview
         isPanicking = ctx.isPanicking
@@ -337,14 +356,48 @@ struct DeskPlan {
         let rects = DeskPlan.monitorRects(max(groups.count, 1))
         if groups.isEmpty { groups = [[]] }
         slots = zip(rects, groups).map { DeskMonitorSlot(rect: $0.0.rect, sessions: $0.1, topRow: $0.0.top) }
+        let lift = DeskPlan.signLift(over: slots)
+        signLift = lift
         var specs: [DeskScreenSpec] = []
         for slot in slots {
+            let card = DeskPlan.cardRect(slot, signLift: lift)
             for s in slot.sessions {
                 specs.append(DeskScreenSpec(id: s.id, session: s, width: slot.body.width, titleWidth: slot.titleWidth,
-                                            cardWidth: slot.body.width - 8, bannerWidth: slot.screen.width - 24))
+                                            cardWidth: card.width, bannerWidth: slot.screen.width - 24))
             }
         }
         screens = specs
+    }
+
+    /// The column the raised sign's pole runs up (illustration space, with its sway): it rises
+    /// from Silly's right hand, in front of the monitors.
+    static let signPole = CGRect(x: 910, y: 0, width: 28, height: 520)
+
+    /// The needs-you card on a monitor: across the middle of its screen, or beside whatever of
+    /// Silly's sign is in front of it (the pole of the raised sign; the board itself when two rows of
+    /// monitors leave no room to raise it), so the sign never covers the card's text.
+    static func cardRect(_ slot: DeskMonitorSlot, signLift: CGFloat) -> CGRect {
+        let body = slot.body
+        let cardH: CGFloat = body.height < 150 ? min(body.height - 4, 98) : 132
+        let card = CGRect(x: body.minX + 4, y: body.midY - cardH / 2 + 4, width: body.width - 8, height: cardH)
+        let sign = signLift > 0 ? signPole : signBoard
+        guard card.intersects(sign) else { return card }
+        let left = sign.minX - 8 - card.minX, right = card.maxX - (sign.maxX + 8)
+        guard max(left, right) >= 150 else { return card }
+        return right >= left ? CGRect(x: sign.maxX + 8, y: card.minY, width: right, height: cardH)
+            : CGRect(x: card.minX, y: card.minY, width: left, height: cardH)
+    }
+
+    /// Where Silly's raised sign sits by default (illustration space, with its sway and count badge).
+    static let signBoard = CGRect(x: 832, y: 292, width: 190, height: 146)
+
+    /// Raise the sign until its board clears the top of every screen beneath it (one row of
+    /// monitors); with two rows there is no room above them, so it stays where it is.
+    static func signLift(over slots: [DeskMonitorSlot]) -> CGFloat {
+        let under = slots.filter { $0.rect.minX < signBoard.maxX && $0.rect.maxX > signBoard.minX }
+        guard !under.isEmpty, !under.contains(where: \.topRow) else { return 0 }
+        let top = under.map(\.rect.minY).min() ?? signBoard.maxY
+        return max(0, signBoard.maxY - (top - 12))
     }
 
     /// Monitor bezels in illustration space: one big screen, a pair, a trio, or two rows.
@@ -540,7 +593,8 @@ struct DeskPainter {
         let mascot = DeskMascot(pal: plan.palette, t: t, reduceMotion: reduceMotion)
         mascot.draw(&c, at: DeskGeo.seat, DeskMascot.Pose(
             pose: pose, since: sim.now - sim.poseSince, turnScale: turnScale, showFront: showFront, hop: hop,
-            led: led, ledBlink: blink, askCount: plan.counts.needsYou, blink: FB.blink(t, seed: 42, period: 3.6)))
+            led: led, ledBlink: blink, askCount: plan.counts.needsYou, blink: FB.blink(t, seed: 42, period: 3.6),
+            signLift: plan.signLift))
 
         // Confetti: from the finished agent's monitor and over Silly.
         let age = sim.now - sim.celebrateStart
@@ -727,11 +781,12 @@ struct DeskPainter {
         let scr = slot.screen
         let since = sim.now - (sim.stateSince[s.id] ?? sim.now)
         switch s.state {
+        case .needsYou where plan.quietQuestions:
+            drawWaiting(&c, slot, since: since)
         case .needsYou:
             let q = s.pendingQuestions.first
             let compact = body.height < 150
-            let cardH: CGFloat = compact ? min(body.height - 4, 98) : 132
-            let card = CGRect(x: body.minX + 4, y: body.midY - cardH / 2 + 4, width: body.width - 8, height: cardH)
+            let card = DeskPlan.cardRect(slot, signLift: plan.signLift)
             let pop = reduceMotion ? 1 : FB.backOut(since / 0.45)
             var cc = c
             cc.translateBy(x: card.midX, y: card.midY)
@@ -753,6 +808,7 @@ struct DeskPainter {
                 var bx = card.minX + 14
                 for (i, label) in Self.cardButtons(q).enumerated() {
                     let w = CGFloat(label.count) * 7.5 + 28
+                    guard bx + w <= card.maxX - 8 else { break }   // a narrow card shows what fits
                     let br = CGRect(x: bx, y: by, width: w, height: 22)
                     let bp = Path(roundedRect: br, cornerRadius: 11)
                     if i == 0 {
@@ -791,6 +847,35 @@ struct DeskPainter {
         case .working:
             break
         }
+    }
+
+    /// A monitor waiting on you while the question cards are up: no question text (the card has it),
+    /// just an amber "?" that pops in and pings like sonar.
+    private func drawWaiting(_ c: inout GraphicsContext, _ slot: DeskMonitorSlot, since: Double) {
+        let body = slot.body
+        // Centred in the part of the screen Silly's sign leaves clear.
+        let free = DeskPlan.cardRect(slot, signLift: plan.signLift)
+        let center = CGPoint(x: free.midX, y: body.midY)
+        let rad = min(body.height * 0.2, 38)
+        let pop = reduceMotion ? 1 : FB.backOut(since / 0.45)
+        let amber = Theme.Night.warning
+        c.fill(Path(ellipseIn: CGRect(x: center.x - rad * 3, y: center.y - rad * 3, width: rad * 6, height: rad * 6)),
+               with: .radialGradient(Gradient(colors: [amber.opacity(0.2), amber.opacity(0)]), center: center,
+                                     startRadius: rad * 0.6, endRadius: rad * 3))
+        if !reduceMotion {
+            for k in 0..<2 {
+                let p = (t / 2.4 + Double(k) * 0.5).truncatingRemainder(dividingBy: 1)
+                let rr = rad * (1.15 + 1.4 * p)
+                c.stroke(Path(ellipseIn: CGRect(x: center.x - rr, y: center.y - rr, width: rr * 2, height: rr * 2)),
+                         with: .color(amber.opacity(0.5 * pow(1 - p, 1.6))), lineWidth: 2)
+            }
+        }
+        var cc = c
+        cc.translateBy(x: center.x, y: center.y)
+        cc.scaleBy(x: CGFloat(pop), y: CGFloat(pop))
+        cc.fill(Path(ellipseIn: CGRect(x: -rad, y: -rad, width: rad * 2, height: rad * 2)), with: .color(amber))
+        cc.scaleBy(x: rad / 38, y: rad / 38)   // the mark is laid out for the largest screen
+        drawSymbol(&cc, DeskSymbol.waitMark, at: CGPoint(x: 0, y: 1), anchor: .center)
     }
 
     private func drawScreensaver(_ c: inout GraphicsContext, _ scr: CGRect) {

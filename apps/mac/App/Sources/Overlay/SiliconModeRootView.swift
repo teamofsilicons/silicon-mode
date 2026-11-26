@@ -85,6 +85,7 @@ struct SiliconModeFaceStage: View {
                 ZStack {
                     Theme.Night.background
                     SiliconModeFaceLayer(preview: preview,
+                                         questionsPeek: preview?.questionsPeek ?? stage.questionsPeek,
                                          paused: unlockHere || isPanicking,
                                          fullRate: preview != nil || stage.focusedDisplay == displayID
                                             || CGDisplayIsBuiltin(displayID) != 0)
@@ -92,6 +93,7 @@ struct SiliconModeFaceStage: View {
                 .modifier(PanicGlitchEffect(active: isPanicking && panicStyleID == "glitch"))
             }
             .environment(\.faceRuns, runs)
+            .environment(\.faceObstacles, FaceObstacles.display(displayID))
             .scaleEffect(unlockHere ? 0.965 : 1)
             .blur(radius: unlockHere ? 22 : 0)
             .overlay { Color.black.opacity(unlockHere ? 0.42 : 0) }
@@ -108,6 +110,7 @@ struct SiliconModeFaceStage: View {
 private struct SiliconModeFaceLayer: View {
     @Environment(AppModel.self) private var model
     var preview: SiliconModePreview?
+    var questionsPeek: Bool
     var paused: Bool
     var fullRate: Bool
 
@@ -115,15 +118,20 @@ private struct SiliconModeFaceLayer: View {
         let s = model.settings
         let descriptor = FaceRegistry.face(preview?.faceID ?? s.faceID)
         let interval = 1.0 / max(15, s.faceFrameRate)
+        let sessions = preview?.sessions ?? model.faceSessions
+        // The furniture over the face: the pieces FurnitureLayer draws.
+        let pieces = FurnitureLayer.shownPieces(settings: preview?.furnitureSource.settings ?? s, peek: questionsPeek,
+                                                hasQuestions: sessions.contains { !$0.pendingQuestions.isEmpty })
         FaceLayerContent(input: FaceLayerInput(
             faceID: descriptor.id,
-            sessions: preview?.sessions ?? model.faceSessions,
+            sessions: sessions,
             options: descriptor.resolvedOptions(s.faceOptions[descriptor.id]),
             showClock: s.showClock,
             isPanicking: preview?.panicking ?? model.isPanicking,
             // Other displays (not focused, not built in) show the face at about 10 frames per second.
             frameInterval: fullRate ? interval : max(interval, 0.1),
-            paused: paused))
+            paused: paused,
+            furniture: FaceFurniture(pieces)))
         .equatable()
         .id(descriptor.id)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -138,6 +146,7 @@ private struct FaceLayerInput: Equatable, Sendable {
     var isPanicking: Bool
     var frameInterval: Double
     var paused: Bool
+    var furniture: FaceFurniture
 }
 
 private struct FaceLayerContent: View, Equatable {
@@ -155,7 +164,8 @@ private struct FaceLayerContent: View, Equatable {
             isPreview: false,
             isPanicking: i.isPanicking,
             frameInterval: i.frameInterval,
-            paused: i.paused))
+            paused: i.paused,
+            furniture: i.furniture))
     }
 }
 
@@ -171,6 +181,8 @@ struct SiliconModeTopStage: View {
     var preview: SiliconModePreview?
 
     @State private var chromeIn: Bool
+    /// Where this layer's furniture tells the face it sits (see `FaceObstacles`).
+    @State private var obstacleWriter: FaceObstacleWriter
 
     init(stage: OverlayStage, displayID: CGDirectDisplayID, preview: SiliconModePreview? = nil) {
         self.stage = stage
@@ -178,6 +190,7 @@ struct SiliconModeTopStage: View {
         self.preview = preview
         let settledAlready = stage.enterStartedAt.map { Date().timeIntervalSince($0) > 0.9 } ?? true
         _chromeIn = State(initialValue: settledAlready && stage.exitStartedAt == nil)
+        _obstacleWriter = State(initialValue: .make(display: displayID))
     }
 
     private var isPanicking: Bool { preview?.panicking ?? model.isPanicking }
@@ -195,9 +208,14 @@ struct SiliconModeTopStage: View {
             // Furniture and chrome rise in with the entrance. Under the unlock sheet they only fade
             // (no blur or offset over full-screen glass while the sheet springs in).
             FurnitureLayer(preview: preview?.furnitureSource, stage: preview == nil ? stage : nil)
+                .environment(\.faceObstacleWriter, obstacleWriter)
                 .modifier(OverlayChromeEntrance(shown: chromeShown, rise: 18))
                 .opacity(unlockHere ? 0 : 1)
                 .allowsHitTesting(!unlockHere)
+
+            // The chrome's corners are obstacles for the face too (pucks and labels stay clear).
+            ChromeObstacleBands()
+                .environment(\.faceObstacleWriter, obstacleWriter)
 
             SiliconModeChrome(stage: stage, displayID: displayID, preview: preview)
                 .modifier(OverlayChromeEntrance(shown: chromeShown))
@@ -233,6 +251,27 @@ struct SiliconModeTopStage: View {
             // The display that owns focus brings its window key so the PIN pad gets the keyboard.
             guard presented, preview == nil, stage.focusedDisplay == displayID else { return }
             model.overlay.focus(display: displayID)
+        }
+    }
+
+    /// The bands along the bottom edge that the chrome's controls (trailing) and lid-angle readout
+    /// (leading) sit in: the furniture keeps out of them (`FurnitureMetrics.bottomInset`), and so
+    /// does the face. Invisible and never hit-tested.
+    private struct ChromeObstacleBands: View {
+        var body: some View {
+            let m = FurnitureMetrics.self
+            ZStack {
+                Color.clear
+                    .frame(width: m.trailingWidth + m.margin, height: m.bottomInset(leading: false))
+                    .modifier(FaceObstacleReport(id: "chrome.controls"))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
+                Color.clear
+                    .frame(width: 110, height: m.bottomInset(leading: true) - 14)
+                    .modifier(FaceObstacleReport(id: "chrome.angle"))
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
+            }
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
         }
     }
 

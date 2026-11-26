@@ -32,6 +32,8 @@ struct BounceFaceView: View {
     /// Calm scenes (nothing fast on screen) animate at `ctx.calmFrameInterval`.
     @State private var calm = false
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The furniture over the face: its panels are solid to the pucks.
+    @Environment(\.faceObstacles) private var obstacles
 
     var body: some View {
         let r = run
@@ -51,7 +53,9 @@ struct BounceFaceView: View {
                     unit: u, radius: radius, speed: ctx.number("speed", 1),
                     trails: ctx.bool("trails", true) && !reduceMotion, titles: titles,
                     reduceMotion: reduceMotion, panicking: ctx.isPanicking, preview: ctx.isPreview,
-                    watermark: watermark)
+                    watermark: watermark,
+                    obstacles: ctx.isPreview ? [] : obstacles?.rects ?? [],
+                    obstaclesVersion: ctx.isPreview ? -1 : obstacles?.version ?? -1)
                 // Opaque: the night base and the haze are painted inside, so nothing under the face
                 // needs compositing; the RenderBox pass runs off the main thread.
                 Canvas(opaque: true, rendersAsynchronously: true) { g, canvasSize in
@@ -114,6 +118,10 @@ struct BounceSpec: Identifiable, Equatable {
 /// Fixed-step (120 Hz) physics: pucks with elastic wall and pairwise collisions, plus a pooled
 /// particle system for corner bursts. Deterministic for a given (specs, size, time), so
 /// snapshots replay exactly.
+///
+/// The furniture's glass panels are solid: pucks (disc and title together) bounce off them like
+/// off the screen edges, are never placed under them, and a puck a panel lands on glides out from
+/// under it. Corner celebrations put their words beside the puck where no panel covers them.
 final class BounceWorld {
     struct Config {
         var unit: CGFloat
@@ -126,6 +134,9 @@ final class BounceWorld {
         var preview: Bool
         /// Draw the big clock watermark (its symbol is tagged `watermarkTag`).
         var watermark = false
+        /// The furniture's frames (window coordinates) and their `FaceObstacles.version`.
+        var obstacles: [CGRect] = []
+        var obstaclesVersion = -1
     }
 
     typealias V = SIMD2<Double>
@@ -165,7 +176,14 @@ final class BounceWorld {
     }
 
     struct Ring { var p: V; var born: Double; var rgb: FaceA.RGB; var maxR: Double }
-    struct Flourish { var p: V; var corner: V; var dir: V; var born: Double; var count: Int; var halfW: Double }
+    /// A corner celebration: its words sit `base` (growing a little) from the puck along `axis`.
+    struct Flourish { var p: V; var corner: V; var axis: V; var base: Double; var born: Double; var count: Int }
+    /// A furniture panel grown by the breathing room pucks keep from it.
+    struct Panel {
+        var minX, minY, maxX, maxY: Double
+        func contains(_ p: V) -> Bool { p.x > minX && p.x < maxX && p.y > minY && p.y < maxY }
+        func overlaps(_ o: Panel) -> Bool { minX < o.maxX && o.minX < maxX && minY < o.maxY && o.minY < maxY }
+    }
 
     static let trailCount = 30
     static let dt = 1.0 / 120
@@ -187,6 +205,10 @@ final class BounceWorld {
     private var lastSpecs: [BounceSpec]?
     private var symbolSpecs: [BounceSpec] = []
     private var calmGate = FaceCalmGate()
+    /// Furniture panels (canvas coordinates = window coordinates) and the obstacles version they
+    /// were read at.
+    private var panels: [Panel] = []
+    private var panelsVersion = -1
 
     /// True while nothing on screen moves fast enough to need the full frame rate.
     private(set) var calm = false
@@ -268,6 +290,7 @@ final class BounceWorld {
             }
             pucks[i].ext = (halfW, halfW, r * 1.18, bottom)
         }
+        syncPanels(c)
         if size != lastSize { lastSize = size; for i in pucks.indices where pucks[i].placed { clamp(&pucks[i], size) } }
         for i in pucks.indices where !pucks[i].placed { place(i, size: size, config: c) }
 
@@ -327,22 +350,34 @@ final class BounceWorld {
         let sx: Double = FaceA.unit(seed, 4) < 0.5 ? -1 : 1, sy: Double = FaceA.unit(seed, 5) < 0.5 ? -1 : 1
         q.v = V(cos(angle) * sx, sin(angle) * sy) * max(speed, 1)
 
+        var aimed = false
         if !aimedFirst {
             // The first puck is aimed so it lands a perfect corner a few seconds in: a little
-            // moment of delight right after Silicon Mode starts.
+            // moment of delight right after Silicon Mode starts. Only a corner (and a start) no
+            // furniture panel covers.
             aimedFirst = true
-            let corner = V(sx > 0 ? b.maxX : b.minX, sy > 0 ? b.maxY : b.minY)
-            var tau = 5.2
-            let vx = abs(q.v.x), vy = abs(q.v.y)
-            if vx > 0 { tau = min(tau, 0.92 * (b.maxX - b.minX) / vx) }
-            if vy > 0 { tau = min(tau, 0.92 * (b.maxY - b.minY) / vy) }
-            q.p = corner - q.v * tau
-            q.p.x = min(max(q.p.x, b.minX), b.maxX); q.p.y = min(max(q.p.y, b.minY), b.maxY)
-        } else {
+            for flip in 0..<4 {
+                let fx: Double = flip & 1 == 0 ? sx : -sx, fy: Double = flip & 2 == 0 ? sy : -sy
+                let v = V(abs(q.v.x) * fx, abs(q.v.y) * fy)
+                let corner = V(fx > 0 ? b.maxX : b.minX, fy > 0 ? b.maxY : b.minY)
+                var tau = 5.2
+                if v.x != 0 { tau = min(tau, 0.92 * (b.maxX - b.minX) / abs(v.x)) }
+                if v.y != 0 { tau = min(tau, 0.92 * (b.maxY - b.minY) / abs(v.y)) }
+                var p = corner - v * tau
+                p.x = min(max(p.x, b.minX), b.maxX); p.y = min(max(p.y, b.minY), b.maxY)
+                guard !pathCrossesPanel(from: p, to: corner, q) else { continue }
+                q.p = p; q.v = v
+                aimed = true
+                break
+            }
+        }
+        if !aimed {
             var best = V((b.minX + b.maxX) / 2, (b.minY + b.maxY) / 2), bestD = -1.0
-            for k in 0..<10 {
-                let cand = V(FaceA.lerp(b.minX, b.maxX, FaceA.unit(seed, 10 + UInt64(k))),
-                             FaceA.lerp(b.minY, b.maxY, FaceA.unit(seed, 30 + UInt64(k))))
+            // More tries than before when panels rule spots out (the first ten are the same spots).
+            for k in UInt64(0)..<24 {
+                let cand = V(FaceA.lerp(b.minX, b.maxX, FaceA.unit(seed, k < 10 ? 10 + k : 50 + k)),
+                             FaceA.lerp(b.minY, b.maxY, FaceA.unit(seed, k < 10 ? 30 + k : 80 + k)))
+                if panelIndex(containing: cand, q) != nil { continue }
                 var d = Double.greatestFiniteMagnitude
                 for o in pucks where o.placed && o.dying == nil { d = min(d, simd_length(o.p - cand)) }
                 if d > bestD { bestD = d; best = cand }
@@ -353,6 +388,67 @@ final class BounceWorld {
         q.placed = true
         q.trailT = -1
         pucks[i] = q
+    }
+
+    // MARK: Furniture panels
+
+    /// Reads the furniture's frames when they changed, grown by the room pucks keep from the glass.
+    private func syncPanels(_ c: Config) {
+        guard c.obstaclesVersion != panelsVersion else { return }
+        panelsVersion = c.obstaclesVersion
+        let m = 6 * Double(c.unit)
+        panels = c.obstacles.map { Panel(minX: $0.minX - m, minY: $0.minY - m, maxX: $0.maxX + m, maxY: $0.maxY + m) }
+    }
+
+    /// The region a puck's centre can't enter for panel `o`: the panel grown by the puck's box.
+    private func expanded(_ o: Panel, _ q: Puck) -> Panel {
+        Panel(minX: o.minX - q.ext.r, minY: o.minY - q.ext.b, maxX: o.maxX + q.ext.l, maxY: o.maxY + q.ext.t)
+    }
+
+    private func panelIndex(containing p: V, _ q: Puck) -> Int? {
+        panels.indices.first { expanded(panels[$0], q).contains(p) }
+    }
+
+    /// Whether a puck travelling in a straight line from `a` to `b` would meet a panel.
+    private func pathCrossesPanel(from a: V, to b: V, _ q: Puck) -> Bool {
+        for k in 0...24 where panelIndex(containing: a + (b - a) * (Double(k) / 24), q) != nil { return true }
+        return false
+    }
+
+    /// Glass panels are solid. A puck that runs into one bounces off it like off a screen edge
+    /// (elastic, with the same squash), leaving by the shallowest side that isn't a wall or another
+    /// panel. One that a panel came down on (a card appearing over it) isn't thrown out: it glides
+    /// out from under the glass the shortest way.
+    private func bounceOffPanels(_ q: inout Puck, bounds b: (minX: Double, maxX: Double, minY: Double, maxY: Double),
+                                 t: Double, unit u: Double) {
+        for k in panels.indices {
+            let e = expanded(panels[k], q)
+            guard e.contains(q.p) else { continue }
+            var best: (depth: Double, n: V)?
+            for (depth, n) in [(q.p.x - e.minX, V(-1, 0)), (e.maxX - q.p.x, V(1, 0)),
+                               (q.p.y - e.minY, V(0, -1)), (e.maxY - q.p.y, V(0, 1))] {
+                let out = q.p + n * (depth + 0.5)
+                guard out.x >= b.minX - 0.5, out.x <= b.maxX + 0.5, out.y >= b.minY - 0.5, out.y <= b.maxY + 0.5 else { continue }
+                if panels.indices.contains(where: { $0 != k && expanded(panels[$0], q).contains(out) }) { continue }
+                if best.map({ depth < $0.depth }) ?? true { best = (depth, n) }
+            }
+            guard let (depth, n) = best else { continue }
+            let vn = simd_dot(q.v, n)
+            if depth <= max(10, 22 * u) {
+                // At the surface: out to it; if it was heading in, the normal velocity reverses.
+                q.p += n * (depth + 0.01)
+                if vn < 0 {
+                    q.v -= 2 * vn * n
+                    q.hitT = t
+                    q.hitN = simd_abs(n)
+                }
+            } else {
+                // Under the glass: steer out along n at a brisk glide.
+                let speed = max(simd_length(q.v), 240 * u)
+                let tangent = q.v - vn * n
+                q.v = n * speed * 0.9 + tangent * 0.3
+            }
+        }
     }
 
     private func step(size: CGSize, config c: Config) {
@@ -379,6 +475,7 @@ final class BounceWorld {
             if q.p.y < b.minY { q.p.y = b.minY; q.v.y = abs(q.v.y); hitY = -1 }
             if q.p.y > b.maxY { q.p.y = b.maxY; q.v.y = -abs(q.v.y); hitY = 1 }
 
+            if !panels.isEmpty { bounceOffPanels(&q, bounds: b, t: t, unit: Double(c.unit)) }
             if hitX != 0 || hitY != 0 {
                 q.hitT = t
                 q.hitN = V(hitX != 0 ? 1 : 0, hitY != 0 && hitX == 0 ? 1 : 0)
@@ -396,7 +493,7 @@ final class BounceWorld {
                     q.v.x = -hitX * abs(q.v.x); q.v.y = -hitY * abs(q.v.y)
                     corners += 1
                     let cornerPt = V(hitX < 0 ? 0 : Double(size.width), hitY < 0 ? 0 : Double(size.height))
-                    cornerHit(at: cornerPt, puck: q.p, halfW: max(q.ext.l, r), inward: V(-hitX, -hitY), t: t, config: c)
+                    cornerHit(at: cornerPt, puck: q, inward: V(-hitX, -hitY), t: t, config: c)
                 }
             }
             // Trail samples at 30 Hz.
@@ -472,10 +569,22 @@ final class BounceWorld {
         if impact { pucks[i].hitT = t; pucks[j].hitT = t }
     }
 
-    private func cornerHit(at corner: V, puck: V, halfW: Double, inward: V, t: Double, config c: Config) {
+    private func cornerHit(at corner: V, puck q: Puck, inward: V, t: Double, config c: Config) {
         let u = Double(c.unit)
         rings.append(Ring(p: corner, born: t, rgb: FaceA.lavender, maxR: 7))
-        flourishes.append(Flourish(p: puck, corner: corner, dir: inward, born: t, count: corners, halfW: halfW))
+        // The words go beside the puck along the wall it hit (it leaves diagonally, so they never
+        // meet), or above/below it when a furniture panel sits there.
+        let r = Double(c.radius)
+        let side = (axis: V(inward.x, 0), base: max(q.ext.l, r) + (c.preview ? 46 : 96) * u)
+        let over = (axis: V(0, inward.y), base: (inward.y > 0 ? q.ext.b : q.ext.t) + (c.preview ? 24 : 44) * u)
+        let w = (corners > 1 ? 190.0 : 120.0) * u * (c.preview ? 0.67 : 1), h = 44 * u
+        var place = side
+        for cand in [side, over] {
+            let centre = q.p + cand.axis * (cand.base + (c.preview ? 8 : 26) * u)
+            let words = Panel(minX: centre.x - w / 2, minY: centre.y - h / 2, maxX: centre.x + w / 2, maxY: centre.y + h / 2)
+            if !panels.contains(where: { $0.overlaps(words) }) { place = cand; break }
+        }
+        flourishes.append(Flourish(p: q.p, corner: corner, axis: place.axis, base: place.base, born: t, count: corners))
         guard !c.reduceMotion else { return }
         let count = c.preview ? 40 : 110
         let base = atan2(inward.y, inward.x)
@@ -777,9 +886,9 @@ final class BounceWorld {
         }
         let s = FaceA.spring(age, response: 0.5, damping: 0.55)
         let fade = 1 - FaceA.smoothstep(1.5, 2.35, age)
-        // Beside the puck along the wall it hit: the puck leaves diagonally, so they never meet.
-        let dist = fl.halfW + (preview ? 46 : 96) * u + (preview ? 8 : 26) * u * FaceA.easeOutCubic(age / 2.2)
-        let pos = CGPoint(x: fl.p.x + fl.dir.x * dist, y: fl.p.y)
+        // Where `cornerHit` put the words, drifting a little further out.
+        let dist = fl.base + (preview ? 8 : 26) * u * FaceA.easeOutCubic(age / 2.2)
+        let pos = CGPoint(x: fl.p.x + fl.axis.x * dist, y: fl.p.y + fl.axis.y * dist)
         let label = fl.count > 1 ? "corner! ×\(fl.count)" : "corner!"
         var text = g.resolve(Text(label).font(Theme.allo((preview ? 20 : 30) * u, .semibold)))
         text.shading = .linearGradient(FaceA.siliconGradient, startPoint: CGPoint(x: pos.x - 70 * u, y: pos.y),

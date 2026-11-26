@@ -65,7 +65,31 @@ enum FaceSnapshotsB {
         // Silicon avatars (monogram + TOS badge in snapshots).
         out.append(item("chomp-silicon-t3", time: 3) { face(ChompFace.descriptor, FaceASamples.silicons) })
         out.append(item("desk-silicon-t9", time: 9) { face(desk, FaceASamples.silicons) })
+
+        // Every face under the default furniture with a question waiting: pucks, labels, lanes and
+        // clocks keep clear of the panels, Desk's monitors go ambient (and show it all again with
+        // the furniture hidden).
+        for (id, t) in [("bounce", 7.0), ("orbit", 6.0), ("chomp", 5.0), ("clock", 2.0), ("desk", 6.0)] {
+            out.append(item("furnished-\(id)", time: t) { furnished(id, FaceBSamples.sample) })
+        }
+        out.append(item("furnished-bounce-busy", time: 11) { furnished("bounce", FaceBSamples.busy + FaceBSamples.sample) })
+        out.append(item("furnished-chomp-busy", time: 9) { furnished("chomp", FaceBSamples.busy + FaceBSamples.sample) })
+        out.append(item("furnished-desk-hidden", time: 6) { furnished("desk", FaceBSamples.sample, hidden: true) })
         return out
+    }
+
+    /// Silicon Mode with `faceID` under the default furniture. The root is laid out once first, so
+    /// the furniture has reported where it sits (`FaceObstacles`) before the face is drawn.
+    static func furnished(_ faceID: String, _ sessions: [AgentSession], hidden: Bool = false) -> AnyView {
+        let size = CGSize(width: 1512, height: 982)
+        let p = SiliconModePreview(sessions: sessions, graceRemaining: nil, faceID: faceID, furnitureHidden: hidden)
+        let root = SiliconModeRootView(stage: OverlayStage(), displayID: 7, preview: p)
+            .environment(AppModel.shared)
+            .frame(width: size.width, height: size.height)
+        let host = NSHostingView(rootView: root)
+        host.frame = CGRect(origin: .zero, size: size)
+        host.layoutSubtreeIfNeeded()
+        return AnyView(root)
     }
 
     // MARK: Helpers

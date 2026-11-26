@@ -121,6 +121,8 @@ struct ClockFaceView: View {
     /// Start date and pause clock (kept by the display, see `FaceRuns`).
     @FaceRun private var run = ClockRun()
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
+    /// The furniture over the face: the agent row moves out from under it.
+    @Environment(\.faceObstacles) private var obstacles
 
     var body: some View {
         let r = run
@@ -155,6 +157,8 @@ struct ClockFaceView: View {
                         if !ctx.isPreview {
                             ClockAgentPulse(sessions: sessions, counts: ctx.counts, unit: u, reduceMotion: reduceMotion,
                                             frameInterval: frame, timing: timing)
+                                .offset(x: ClockFaceView.pulseShift(count: sessions.count, size: size, unit: u,
+                                                                    furniture: obstacles?.rects ?? []))
                                 .padding(.bottom, 84 * u)
                         } else {
                             ClockPreviewDots(sessions: sessions, unit: u).padding(.bottom, 70 * u)
@@ -170,6 +174,30 @@ struct ClockFaceView: View {
         .overlay(FaceAPanicWash(active: ctx.isPanicking, paused: ctx.paused))
         .accessibilityElement()
         .accessibilityLabel(Text(Date(), style: .time))
+    }
+}
+
+extension ClockFaceView {
+    /// How far to move the agent row (centred above the bottom edge) so no furniture covers it:
+    /// 0 when it is clear, else to the middle of the widest free stretch of its band. Read once a
+    /// second with the drift step, so a panel that moves is followed within a second.
+    static func pulseShift(count: Int, size: CGSize, unit u: CGFloat, furniture: [CGRect]) -> CGFloat {
+        guard !furniture.isEmpty else { return 0 }
+        let n = CGFloat(max(count, 1))
+        let w = count == 0 ? 320 * u : n * 112 * u + (n - 1) * 30 * u
+        let band = CGRect(x: 0, y: size.height - 84 * u - 110 * u, width: size.width, height: 110 * u)
+        let row = CGRect(x: (size.width - w) / 2, y: band.minY, width: w, height: band.height)
+        let panels = furniture.map { $0.insetBy(dx: -16 * u, dy: -8 * u) }.filter { $0.intersects(band) }
+        guard panels.blocks(row) else { return 0 }
+        var spans: [(CGFloat, CGFloat)] = [(0, size.width)]
+        for p in panels {
+            spans = spans.flatMap { a, b -> [(CGFloat, CGFloat)] in
+                guard p.maxX > a, p.minX < b else { return [(a, b)] }
+                return [(a, p.minX), (p.maxX, b)].filter { $0.1 > $0.0 }
+            }
+        }
+        guard let widest = spans.max(by: { $0.1 - $0.0 < $1.1 - $1.0 }) else { return 0 }
+        return (widest.0 + widest.1) / 2 - size.width / 2
     }
 }
 
