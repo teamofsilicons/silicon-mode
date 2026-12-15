@@ -8,6 +8,8 @@ import SiliconModeKit
 ///   overlay.enter.bang        the flash at impact
 ///   overlay.root              Silicon Mode 6 s in, "bounce" face, grace period, default furniture
 ///   overlay.root.locked       after the grace period
+///   overlay.root.touchid      locked face with Touch ID ready
+///   overlay.root.touchid-paused   waiting for a key after cancellation
 ///   overlay.root.unlock       unlock sheet presented
 ///   overlay.root.furniture    every kind of furniture placed
 ///   furniture.hidden          furniture hidden while agents need you ("N need you" pill)
@@ -31,6 +33,12 @@ enum OverlaySnapshots {
             SnapshotItem(id: "overlay.root") { AnyView(settled(SiliconModePreview(faceID: "bounce"))) },
             SnapshotItem(id: "overlay.root.locked") {
                 AnyView(settled(SiliconModePreview(graceRemaining: nil, locked: true, faceID: "bounce")))
+            },
+            SnapshotItem(id: "overlay.root.touchid") {
+                AnyView(settled(SiliconModePreview(graceRemaining: nil, locked: true, touchID: .ready, faceID: "bounce")))
+            },
+            SnapshotItem(id: "overlay.root.touchid-paused") {
+                AnyView(settled(SiliconModePreview(graceRemaining: nil, locked: true, touchID: .paused, faceID: "bounce")))
             },
             SnapshotItem(id: "overlay.root.unlock") {
                 AppModel.shared.unlockPresented = true

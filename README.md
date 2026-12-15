@@ -18,6 +18,11 @@ and add an optional recovery phrase. Choose **Forgot PIN?** on the keypad to set
 a fingerprint or the previously saved phrase. The PIN and phrase are salted and hashed separately
 in this Mac’s Keychain. They are independent of Silicon account sign-in.
 
+To unlock without a keypress, enable **Settings → Unlock → Keep Touch ID ready while locked**.
+After the grace period, rest your finger on Touch ID when the fingerprint appears beside Unlock.
+If the request is cancelled, press any key to bring the fingerprint back. Click **Unlock**
+at any time to open the usual unlock card and use your PIN.
+
 Preview interface sounds in Settings → General and alerts in Settings → Panic.
 Run `uv run scripts/make-sounds.py --report --check-player` to regenerate and test the original WAVs offline.
 

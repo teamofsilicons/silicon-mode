@@ -392,6 +392,29 @@ Setup: a borderless `.nonactivatingPanel` `NSPanel`, an accessory activation pol
 
 Conclusion: the embedded view replaces the system sheet in a borderless screen-saver-level window, and it does not require key status. I could not test the success path because there was no finger.
 
+#### Waiting on the locked face (macOS 27.0, 2026-12-16)
+
+With **Keep Touch ID ready while locked** enabled, the focused display shows a visible 32 pt
+`LAAuthenticationView` next to Unlock. The app starts one [biometric evaluation](https://developer.apple.com/documentation/localauthentication/lapolicy/deviceownerauthenticationwithbiometrics)
+when the locked face appears. It releases the request when the unlock card opens, the face is
+covered by panic, the app loses focus or the Mac or display sleeps. Once interrupted, the
+request stays paused across wake, focus changes and card dismissal. Pressing any key starts
+a fresh request on the face. Clicking Unlock always opens the normal unlock card. If Touch ID
+is unavailable, the key opens the card as well.
+
+- In an idle test, a single embedded request in a visible panel stayed pending for over three
+  minutes. The test invalidated the context and got `appCancel` (−9). A fresh context could
+  immediately evaluate the policy. This tests a short idle interval only. There is no documented
+  guarantee that the request stays active indefinitely.
+- In two separate test processes, starting a second embedded request interrupted the first.
+  Retrying the first one a second later interrupted the second one in turn. With timed retries
+  removed, the first request paused and the second stayed pending until the end of the test.
+  Keep the automatic request separate from the card's user-initiated retry behavior.
+- Neither test used a fingerprint. For a hardware check, leave the locked face idle until the
+  controls dim, then rest an enrolled finger on the sensor without pressing a key. Also check
+  switching to the PIN card, dismissing it, and returning from display sleep. After each
+  interruption, confirm the fingerprint only returns on a new keypress.
+
 ### 4.3 Recommended flow (verified typecheck)
 
 ```swift

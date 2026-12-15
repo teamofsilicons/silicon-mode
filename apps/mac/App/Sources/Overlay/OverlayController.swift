@@ -27,6 +27,8 @@ final class OverlayStage {
     var exitStartedAt: Date?
     /// Display that hosts the unlock UI / receives keyboard input.
     var focusedDisplay: CGDirectDisplayID = 0
+    /// A cancellation applies to the whole lock, even if the focused panel changes.
+    var touchID = LockedFaceTouchID(appActive: false)
     /// The pointer hasn't moved for a while (cursor hidden, chrome dimmed).
     var pointerIdle = false
     /// Furniture is hidden but the user clicked "N need you": the Questions piece shows until
@@ -253,6 +255,7 @@ final class OverlayController {
         stage.enterStartedAt = Date()
         stage.pointerIdle = false
         stage.questionsPeek = false
+        stage.touchID = LockedFaceTouchID(appActive: NSApp.isActive)
         stage.focusedDisplay = NSScreen.overlayPrimary?.displayID ?? 0
         rebuildModePanels()
         // The blur-fade runs on Core Animation (OverlayMotion), so the main thread's work at the
@@ -618,7 +621,8 @@ final class OverlayController {
             keyMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) { [weak self] event in
                 MainActor.assumeIsolated { AppModel.shared.kiosk.reassert() }
                 let code = event.keyCode
-                let consume = MainActor.assumeIsolated { self?.handleKey(code) ?? false }
+                let repeatKey = event.isARepeat
+                let consume = MainActor.assumeIsolated { self?.handleKey(code, isRepeat: repeatKey) ?? false }
                 return consume ? nil : event
             }
         }
@@ -650,7 +654,7 @@ final class OverlayController {
     }
 
     /// Returns true when the key was consumed.
-    private func handleKey(_ keyCode: UInt16) -> Bool {
+    private func handleKey(_ keyCode: UInt16, isRepeat: Bool) -> Bool {
         guard isModeShown else { return false }
         // Typing into a text field (e.g. answering an agent in the HUD) is never intercepted.
         if NSApp.keyWindow?.firstResponder is NSTextView { return false }
@@ -664,7 +668,13 @@ final class OverlayController {
             return false
         }
         if m.isLocked {
+            // Holding the key that restarted Touch ID mustn't open the card as well.
+            if isRepeat { return true }
             focus(display: stage.focusedDisplay)
+            if stage.touchID.reactivateOnKey(settings: m.settings, phase: m.phase,
+                                             available: SettingsBiometrics.available) {
+                return true
+            }
             withAnimation(Theme.Motion.slow) { m.unlockPresented = true }
             return true
         }

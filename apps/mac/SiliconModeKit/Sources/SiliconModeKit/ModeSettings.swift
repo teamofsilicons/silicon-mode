@@ -62,6 +62,8 @@ public struct ModeSettings: Codable, Equatable, Sendable {
     /// always reliable, and the keypad has a Touch ID key anyway. (Replaces `preferTouchID`, whose
     /// stored value is deliberately ignored so existing installs start on the PIN.)
     public var touchIDFirst = false
+    /// Offer Touch ID directly on the locked face, independently of the unlock card's first page.
+    public var keepTouchIDReady = false
 
     // MARK: App
     public var hotkeyEnabled = true
@@ -123,6 +125,7 @@ public struct ModeSettings: Codable, Equatable, Sendable {
         v("panicStyleID", \.panicStyleID)
         v("panicVolume", \.panicVolume)
         v("touchIDFirst", \.touchIDFirst)
+        v("keepTouchIDReady", \.keepTouchIDReady)
         v("hotkeyEnabled", \.hotkeyEnabled)
         v("uiSoundsEnabled", \.uiSoundsEnabled)
         v("launchAtLogin", \.launchAtLogin)

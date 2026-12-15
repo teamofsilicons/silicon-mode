@@ -45,10 +45,19 @@ struct SettingsUnlockPane: View {
 
             SettingsSectionLabel(text: "Touch ID")
             SettingsCard {
-                SettingsRow(icon: "touchid", title: "Open the lock screen on Touch ID",
+                SettingsRow(icon: "touchid", title: "Keep Touch ID ready while locked",
                             detail: biometrics
-                                ? "You can always switch between Touch ID and the keypad on the lock screen."
+                                ? "Rest your finger on Touch ID to unlock without pressing a key. If Touch ID pauses, press any key to resume."
                                 : SettingsBiometrics.unavailableReason) {
+                    Toggle("Keep Touch ID ready while locked", isOn: $model.settings.keepTouchIDReady)
+                        .settingsSwitch()
+                        .disabled(!biometrics && !model.settings.keepTouchIDReady)
+                }
+                SettingsDivider(inset: 54)
+                SettingsRow(icon: "lock.open", title: "Open the lock screen on Touch ID",
+                            detail: biometrics
+                                ? "Show Touch ID first when the unlock card opens. You can still switch to your PIN."
+                                : "The PIN keypad opens when Touch ID is unavailable.") {
                     Toggle("Open the lock screen on Touch ID", isOn: $model.settings.touchIDFirst)
                         .settingsSwitch()
                         .disabled(!biometrics && !model.settings.touchIDFirst)
