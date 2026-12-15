@@ -3,12 +3,12 @@
 import { useEffect, useRef } from "react";
 
 export const PREVIEWS = [
+  { id: "bounce", name: "Bounce", summary: "Logos bounce across curved glass, trailing light like the phosphor on an old CRT." },
   { id: "koi", name: "Koi", summary: "Each agent swims through the pond. A new step sends ripples across the water." },
-  { id: "embers", name: "Embers", summary: "The campfire burns brighter as more agents get to work." },
-  { id: "night-shift", name: "Night Shift", summary: "Each window lights up with a session. The blind comes down when it finishes." },
-  { id: "bounce", name: "Bounce", summary: "Agent logos ricochet across curved glass, leaving a fading trail of light." },
-  { id: "desk", name: "Desk", summary: "Each session has a terminal on the same monitor. Watch the latest work roll by." },
-  { id: "orbit", name: "Orbit", summary: "Each agent follows its own path around a gas giant, slipping out of sight on the far side." },
+  { id: "orbit", name: "Orbit", summary: "Each agent follows its own orbit, slipping behind a gas giant and back into view." },
+  { id: "night-shift", name: "Night Shift", summary: "Every lit window holds a session. When the work ends, the blind slides down." },
+  { id: "embers", name: "Embers", summary: "Each new agent stokes the campfire. Watch it die down as work winds down." },
+  { id: "desk", name: "Desk", summary: "Each session gets a terminal on the same monitor. Follow the work line by line." },
 ] as const;
 
 // The Mac renderer records simulated sessions. Only visible previews need a video decoder.
@@ -21,10 +21,9 @@ export function FacePreview({ face, className, paused = false }: {
   useEffect(() => {
     const video = ref.current;
     if (!video || paused) return;
-    const reduced = window.matchMedia("(prefers-reduced-motion: reduce)");
     let visible = false;
     const sync = () => {
-      if (visible && !document.hidden && !reduced.matches) {
+      if (visible && !document.hidden) {
         // The poster remains visible if the browser blocks autoplay.
         void video.play().catch(() => {});
       } else {
@@ -36,11 +35,9 @@ export function FacePreview({ face, className, paused = false }: {
       sync();
     });
     observer.observe(video);
-    reduced.addEventListener("change", sync);
     document.addEventListener("visibilitychange", sync);
     return () => {
       observer.disconnect();
-      reduced.removeEventListener("change", sync);
       document.removeEventListener("visibilitychange", sync);
       video.pause();
     };

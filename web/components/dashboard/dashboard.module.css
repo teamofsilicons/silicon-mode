@@ -777,6 +777,15 @@
   background: var(--state-idle);
 }
 
+.stateBadge[data-state="connected"] {
+  color: light-dark(#644c8a, #cbbaeb);
+  background: color-mix(in oklab, currentColor 12%, var(--surface));
+}
+
+.stateBadge[data-state="connected"] i {
+  background: currentColor;
+}
+
 .stateBadge[data-state="working"],
 .stateBadge[data-state="starting"] {
   background: var(--accent-subtle);

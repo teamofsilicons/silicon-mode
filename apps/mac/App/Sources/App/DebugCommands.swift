@@ -157,7 +157,7 @@ enum DebugCommands {
             "panic": m.isPanicking,
             "agents": m.sessions.map { ["id": $0.id, "state": $0.state.rawValue, "title": $0.title,
                                         "events": $0.recentEvents.count, "questions": $0.pendingQuestions.count] },
-            "counts": ["needsYou": m.counts.needsYou, "working": m.counts.working, "finished": m.counts.finished, "idle": m.counts.idle],
+            "counts": ["needsYou": m.counts.needsYou, "working": m.counts.working, "connected": m.counts.connected, "finished": m.counts.finished, "idle": m.counts.idle],
             "face": m.settings.faceID,
             "pinSet": m.pinVault.isSet,
             "signedIn": m.account.isSignedIn,

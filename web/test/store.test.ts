@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applyChange, counts, initialState, isOnline, questionView, reducer, tailView, type DashboardState } from "../lib/store.ts";
+import { applyChange, counts, initialState, isOnline, questionView, reducer, tailView, visibleSessions, type DashboardState } from "../lib/store.ts";
 import { answerQuestion, loadDeviceSnapshot, loadDevices, loadHeatmap, type CellLike } from "../lib/api.ts";
 import { demoDevices, demoSnapshot, DEMO_AIR, DEMO_MAC } from "../lib/demo.ts";
 import { normalizeProvider, provider } from "../lib/providers.ts";
@@ -15,9 +15,22 @@ function loaded(): DashboardState {
   return s;
 }
 
+test("a connected Silicon is visible without a turn and disappears on disconnect", () => {
+  const state = loaded();
+  const row = { ...demoSnapshot(DEMO_MAC, NOW).sessions[0], provider: "silicon", id: "si", state: "idle",
+    meta: { presence: "connected" }, ended_at: null };
+  const live = applyChange(state, "agent_sessions", "INSERT", row, null);
+  assert.equal(visibleSessions(live).find((s) => s.id === "si")?.state, "connected");
+  assert.deepEqual(counts(live), counts(state));
+  const gone = applyChange(live, "agent_sessions", "UPDATE", { ...row, meta: {}, ended_at: new Date(NOW).toISOString() }, null);
+  assert.equal(visibleSessions(gone).some((s) => s.id === "si"), false);
+  assert.deepEqual(counts(gone), counts(state));
+});
+
 test("devices: picks the Mac in Silicon Mode by default and keeps statuses per Mac", () => {
   const s = reducer(initialState, { type: "devices", devices: demoDevices(NOW) });
   assert.equal(s.selected, DEMO_MAC);
+  assert.equal(s.statuses[DEMO_MAC].face, "bounce");
   assert.equal(Object.keys(s.devices).length, 2);
   assert.equal(s.statuses[DEMO_AIR].mode, "off");
 });
@@ -36,9 +49,10 @@ test("rows for another Mac never land in the selected Mac's lists", () => {
 });
 
 test("device_status updates the switcher for any Mac", () => {
-  const s = applyChange(loaded(), "device_status", "UPDATE", { device_id: DEMO_AIR, mode: "active", lid_angle: 60 }, null);
+  const original = loaded();
+  const s = applyChange(original, "device_status", "UPDATE", { device_id: DEMO_AIR, mode: "active", lid_angle: 60 }, null);
   assert.equal(s.statuses[DEMO_AIR].mode, "active");
-  assert.equal(s.statuses[DEMO_AIR].face, "clock", "merges into the existing row");
+  assert.equal(s.statuses[DEMO_AIR].face, original.statuses[DEMO_AIR].face, "merges into the existing row");
 });
 
 test("switching Macs clears per-device rows until the snapshot arrives", () => {

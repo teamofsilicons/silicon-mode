@@ -2,7 +2,7 @@
 
 export type DeviceKind = "mac" | "iphone" | "android" | "web";
 export type Mode = "off" | "arming" | "active" | "locked" | "panic";
-export type SessionState = "starting" | "working" | "waiting" | "idle" | "finished" | "failed" | "unknown";
+export type SessionState = "connected" | "starting" | "working" | "waiting" | "idle" | "finished" | "failed" | "unknown";
 export type WaitingReason = "permission" | "question" | "input" | "plan";
 export type EventKind = "user" | "assistant" | "tool_call" | "tool_result" | "status" | "error" | "question" | "answer" | "log";
 export type QuestionKind = "permission" | "question" | "plan" | "input";

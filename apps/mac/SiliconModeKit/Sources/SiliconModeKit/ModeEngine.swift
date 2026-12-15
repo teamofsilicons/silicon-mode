@@ -5,7 +5,7 @@ import Foundation
 ///
 /// Rules (understanding.md):
 /// - Lid below threshold, *stable*, agents running, auto-entry armed → countdown.
-/// - Three minutes without input while an agent runs → countdown. Resuming input cancels it.
+/// - Three minutes without input while an agent runs or a Silicon is connected → countdown. Resuming input cancels it.
 /// - Countdown completes → Silicon Mode; the stable angle at entry is the "Silicon Mode angle".
 /// - A declined tilt re-arms after the lid is back up for `rearmSeconds`.
 /// - During grace, turn off without a PIN. Lifting the lid also ends a tilt session.
@@ -154,7 +154,7 @@ public struct ModeEngine: Sendable {
     // MARK: Inputs
 
     /// Feed one sensor sample (angle nil when the sensor is unavailable) and the number of
-    /// running agents (working or waiting on the user).
+    /// active agents (working, waiting on the user or connected).
     @discardableResult
     public mutating func update(now: Double, angle: Double?, agentsRunning: Int,
                                 idleSeconds: TimeInterval? = nil) -> [ModeEvent] {

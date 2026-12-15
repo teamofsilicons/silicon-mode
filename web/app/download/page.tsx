@@ -7,11 +7,7 @@ import { SiteFooter } from "@/components/SiteFooter";
 import { LogoMark } from "@/components/Logo";
 import styles from "./download.module.css";
 
-// Filled in by the release (scripts/release-mac.sh → web/public/downloads/).
-const VERSION = "0.1.6";
-const FILE = `/downloads/SiliconMode-${VERSION}.dmg`;
-const SHA256 = "bc60a15119cbbc629ea42d33200ea9bd0824aea60bf16abc4bb44d38c507e8e1";
-const SIZE = "13.7 MB";
+import { FILE, SHA256, SIZE, VERSION } from "@/lib/mac-release";
 
 export const metadata: Metadata = {
   title: "Download for Mac",
@@ -30,13 +26,14 @@ export default function DownloadPage() {
         <span className={styles.badge}>Version {VERSION}</span>
         <h1>Silicon Mode for Mac</h1>
         <p className={styles.lede}>
-          Signed with Developer ID and notarized by Apple. Drag Silicon Mode to Applications, open it and choose
-          a face. While agents work, tilt your MacBook below 75° or leave your Mac idle for three minutes.
+          Drag Silicon Mode to Applications and open it. The first face you’ll see is Bounce, a CRT screensaver
+          that shows each agent as a moving light. Pick any of the six faces in Settings.
         </p>
         <ul className={styles.reqs}>
           <li><Check size={15} strokeWidth={2.4} aria-hidden="true" /> macOS 26 or later</li>
           <li><Check size={15} strokeWidth={2.4} aria-hidden="true" /> Lid tilt requires a MacBook with a lid-angle sensor</li>
-          <li><Check size={15} strokeWidth={2.4} aria-hidden="true" /> All six faces work without an account</li>
+          <li><Check size={15} strokeWidth={2.4} aria-hidden="true" /> Signed with Developer ID and notarized by Apple</li>
+          <li><Check size={15} strokeWidth={2.4} aria-hidden="true" /> No account required for local use</li>
         </ul>
         <div className={styles.ctas}>
           <ButtonLink href={FILE} variant="primary" download>

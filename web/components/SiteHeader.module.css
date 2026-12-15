@@ -2,17 +2,17 @@
   position: sticky;
   top: 0;
   z-index: var(--layer-sticky, 20);
-  background: color-mix(in oklab, var(--background) 82%, transparent);
+  background: var(--background);
   backdrop-filter: saturate(1.4) blur(14px);
   -webkit-backdrop-filter: saturate(1.4) blur(14px);
-  border-bottom: 1px solid color-mix(in oklab, var(--border) 70%, transparent);
+  --page-max: 1224px;
 }
 
 .bar {
   display: flex;
   align-items: center;
-  gap: var(--space-section);
-  height: 60px;
+  gap: 30px;
+  height: 56px;
 }
 
 .brand {
@@ -26,14 +26,15 @@
 .nav {
   display: flex;
   gap: 4px;
-  margin-inline: auto;
+  margin-right: auto;
+  margin-left: 8px;
 }
 
 .nav a {
   font: var(--label);
   letter-spacing: var(--label-tracking);
   color: var(--text-secondary);
-  padding: 6px 12px;
+  padding: 6px 10px;
   border-radius: var(--radius-full);
   transition: color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
 }
@@ -46,7 +47,7 @@
 .actions {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   margin-left: auto;
 }
 
@@ -88,3 +89,6 @@
     gap: var(--space-group);
   }
 }
+
+.actions .signIn { border: 1px solid var(--border-strong); }
+.actions .signIn, .actions .download { height: 33px; font-weight: 400; }

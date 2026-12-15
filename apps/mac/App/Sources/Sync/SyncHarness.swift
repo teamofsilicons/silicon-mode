@@ -105,6 +105,12 @@ final class Harness {
         check("states", ["working", "waiting", "finished", "idle", "failed"] ==
               [AgentState.working, .needsYou, .finished, .idle, .error].map(SyncMapper.state))
 
+        let connected = AgentSession(provider: "silicon", nativeID: "si:test", title: "Test",
+                                     state: .connected, updatedAt: Date())
+        let presence = SyncMapper.sessionRow(connected, deviceID: dev)
+        check("Silicon connected without a turn", presence.provider == "silicon" && presence.state == "idle"
+              && presence.meta["presence"] == "connected" && presence.startedAt == nil && presence.endedAt == nil)
+
         section("callback parsing")
         let frag = "access_token=eyJabc.eyJexp.sig&refresh_token=csr_123&expires_at=1795669887"
         if case .tokens(let t) = CallbackPayload.parse(fragment: frag, query: nil) {

@@ -46,9 +46,9 @@ enum PanicCopy {
     static let headline = "Don't close me"
     static func detail(_ n: Int) -> String {
         switch n {
-        case ..<1: "Agents are still working"
-        case 1: "1 agent is still working"
-        default: "\(n) agents are still working"
+        case ..<1: "Agents are still active"
+        case 1: "1 agent is still active"
+        default: "\(n) agents are still active"
         }
     }
 }

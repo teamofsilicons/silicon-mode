@@ -1,5 +1,5 @@
 .stage {
-  --w: min(600px, 84vw);
+  --w: min(445px, 74cqw);
   --alu-1: #e7e7ea;
   --alu-2: #d3d3d8;
   --alu-edge: #bdbdc3;
@@ -514,8 +514,8 @@
   display: flex;
   flex-wrap: wrap;
   justify-content: center;
-  gap: 6px 22px;
-  margin: 4px 0 0;
+  gap: 6px 14px;
+  margin: 0;
   padding: 0;
   list-style: none;
   font: var(--label);
@@ -594,12 +594,6 @@
 }
 
 
-
-@media (min-width: 1080px) {
-  .stage {
-    --w: min(560px, 44vw);
-  }
-}
 
 @media (max-width: 640px) {
   .steps {

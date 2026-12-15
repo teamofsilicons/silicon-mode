@@ -76,6 +76,7 @@ enum AgentSummary {
         var out: [(AgentState, String)] = []
         if c.needsYou > 0 { out.append((.needsYou, "\(c.needsYou) need\(c.needsYou == 1 ? "s" : "") you")) }
         if c.working > 0 { out.append((.working, "\(c.working) working")) }
+        if c.connected > 0 { out.append((.connected, "\(c.connected) connected")) }
         if c.error > 0 { out.append((.error, "\(c.error) failed")) }
         if c.finished > 0 { out.append((.finished, "\(c.finished) finished")) }
         return out
@@ -398,7 +399,7 @@ private struct AgentsStackAvatar: View {
 }
 
 /// One agent, like a Notification Center row: avatar; title and time; state and subtitle (a
-/// Silicon's ISIs and their states, else the project); its last line.
+/// Silicon’s handle or a project); its last line.
 struct AgentsPieceRow: View {
     @Environment(AppModel.self) private var model
     let session: AgentSession
@@ -459,15 +460,16 @@ struct AgentsPieceRow: View {
         .accessibilityElement(children: .combine)
     }
 
-    /// A Silicon's ISIs ("scout working · tidy finished"), else the project folder.
+    /// Keep the Silicon’s identity stable across ISI turns.
     private var subtitle: String? {
-        if let id = session.identity, id.isSilicon, !id.members.isEmpty { return id.membersSummary }
+        if let id = session.identity, id.isSilicon { return id.handle }
         return session.projectName
     }
 
     /// Running: elapsed time of the current turn (none when unknown). Finished or failed: how long ago.
     private var timeLabel: String? {
         switch session.state {
+        case .connected: return nil
         case .working, .needsYou:
             // The log book isn't observed: it changes in the same refresh as the session itself.
             let logged = preview ? [] : model.logBook.events(for: session.id)
@@ -478,11 +480,11 @@ struct AgentsPieceRow: View {
         }
     }
 
-    /// When the current turn began: a Silicon reports it (`startedAt`). Otherwise the latest user
+    /// When the current turn began, based on the latest user
     /// prompt, looked up in everything the log book holds (`logged`), then in the session's recent
     /// events. No prompt found: nil (the row shows no time rather than the session's age).
     static func turnStart(_ s: AgentSession, logged: [AgentEvent]) -> Date? {
-        if s.identity?.isSilicon == true { return s.startedAt ?? s.updatedAt }
+        guard s.state != .connected else { return nil }
         // A prompt starts a turn; answering the agent's question mid-turn doesn't.
         let isPrompt: (AgentEvent) -> Bool = { $0.kind == .user && !$0.text.hasPrefix("Answered:") }
         guard let prompt = logged.last(where: isPrompt) ?? s.recentEvents.last(where: isPrompt) else { return nil }

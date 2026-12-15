@@ -82,7 +82,7 @@ private fun heroMode(mac: MacItem, now: Instant): HeroMode {
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun HeroCard(mac: MacItem, now: Instant, modifier: Modifier = Modifier) {
+fun HeroCard(mac: MacItem, now: Instant, modifier: Modifier = Modifier, connected: Int = 0) {
     val c = Silicon.colors
     val status = mac.status
     val mode = heroMode(mac, now)
@@ -146,7 +146,7 @@ fun HeroCard(mac: MacItem, now: Instant, modifier: Modifier = Modifier) {
                         },
                         label = "heroText",
                     ) { m ->
-                        HeroText(m, mac, now, fg, fgSoft)
+                        HeroText(m, mac, now, fg, fgSoft, connected)
                     }
                 }
                 Spacer(Modifier.width(12.dp))
@@ -184,7 +184,7 @@ fun HeroCard(mac: MacItem, now: Instant, modifier: Modifier = Modifier) {
 }
 
 @Composable
-private fun HeroText(mode: HeroMode, mac: MacItem, now: Instant, fg: Color, fgSoft: Color) {
+private fun HeroText(mode: HeroMode, mac: MacItem, now: Instant, fg: Color, fgSoft: Color, connected: Int) {
     val c = Silicon.colors
     val status = mac.status
     val forText = Format.since(status?.modeSince, now)?.let { Format.duration(it) }
@@ -197,7 +197,11 @@ private fun HeroText(mode: HeroMode, mac: MacItem, now: Instant, fg: Color, fgSo
         HeroMode.Off -> Triple(
             "Off",
             "Silicon Mode is off",
-            if (working > 0) "${Format.agentCount(working)} running on ${mac.device.name}" else "Lower the lid while agents run to start it",
+            when {
+                connected > 0 -> "${Format.agentCount(connected, "Silicon")} connected to ${mac.device.name}"
+                working > 0 -> "${Format.agentCount(working)} running on ${mac.device.name}"
+                else -> "Lower the lid while agents run to start it"
+            },
         )
         HeroMode.Offline -> Triple(
             "Offline",

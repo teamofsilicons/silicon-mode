@@ -3,12 +3,15 @@
 A native Mac app that turns a half-closed MacBook into a calm, animated status screen while your
 coding agents work — and keeps it awake, locked and watched until you come back.
 
-While agents run, tilt the lid below 75° or leave the Mac idle for 3 minutes. A 5-second countdown
+Each connected Silicon counts as one active agent, even with no ISI sessions. It stays **Connected**
+until it disconnects. ISI questions and activity appear under the same Silicon.
+
+With an active agent, tilt the lid below 75° or leave the Mac idle for 3 minutes. A 5-second countdown
 appears before Silicon Mode opens with a face (Koi, Embers, Night Shift, Bounce, Desk or Orbit), live agent stats,
 tail logs and questions you can answer. Keyboard or pointer input cancels an inactivity countdown.
 Choose either trigger or both in Settings → Silicon Mode. Inactivity works without a lid sensor
-and always requires a running agent. You can turn Silicon Mode off freely for the first minute.
-After that it locks. Closing the lid while agents run triggers the alarm.
+and always requires an active agent. You can turn Silicon Mode off freely for the first minute.
+After that it locks. Closing the lid with an active agent triggers the alarm.
 
 Unlock with a 6-digit PIN or Touch ID. Settings → Unlock lets you change the PIN with Touch ID
 and add an optional recovery phrase. Choose **Forgot PIN?** on the keypad to set a new PIN with

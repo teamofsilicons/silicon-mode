@@ -29,12 +29,12 @@ struct FurnitureSource {
         self.answerErrors = answerErrors
     }
 
-    /// Needs you, working, error, finished; most recent first within each (the ledger's order).
+    /// Needs you, working, connected, error, finished; most recent first within each (the ledger's order).
     var sortedSessions: [AgentSession] { FurnitureOrder.sorted(sessions) }
 }
 
 enum FurnitureOrder {
-    /// The order agents appear in (agents list, log tabs): needs you, working, error, finished,
+    /// The order agents appear in (agents list, log tabs): needs you, working, connected, error, finished,
     /// most recently active first within each state.
     static func sorted(_ sessions: [AgentSession]) -> [AgentSession] {
         sessions.sorted { a, b in

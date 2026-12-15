@@ -1,6 +1,11 @@
 import SwiftUI
 import SiliconModeKit
 
+extension AgentState {
+    /// Connected Silicons stay in motion, independently of any ISI turn.
+    var animatesOnFace: Bool { self == .working || self == .connected }
+}
+
 /// What a face gets to draw with.
 struct FaceContext {
     var sessions: [AgentSession]

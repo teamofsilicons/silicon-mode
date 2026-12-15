@@ -11,7 +11,7 @@ struct SettingsPanicPane: View {
         VStack(alignment: .leading, spacing: 16) {
             SettingsCard {
                 SettingsRow(icon: "light.beacon.max", title: "Panic mode",
-                            detail: "If agents are running and someone closes your Mac after Silicon Mode started, it flashes and sounds an alarm. Only while closing, never when opening.") {
+                            detail: "Closing your Mac in Silicon Mode sounds an alarm if an agent is running or a Silicon is connected. Opening the lid is silent.") {
                     Toggle("Panic mode", isOn: $model.settings.panicEnabled).settingsSwitch()
                 }
             }

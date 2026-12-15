@@ -87,7 +87,7 @@ struct SceneFace: View {
         .accessibilityValue(context.sessions.map {
             let name = $0.identity?.name ?? ProviderCatalog.info(for: $0.provider).name
             let session = kind == .desk || ((kind == .nightShift || kind == .bounce) && context.bool("titles", true))
-            return (session ? name + ", " + FaceA.title($0, max: 32) : name) + ", " + $0.state.label
+            return (session && $0.identity == nil ? name + ", " + FaceA.title($0, max: 32) : name) + ", " + $0.state.label
         }.joined(separator: ". "))
     }
 }

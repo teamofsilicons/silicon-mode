@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Lock, RotateCcw } from "lucide-react";
 import { FacePreview } from "./FacePreview";
+import { useMotionPause } from "./useMotionPause";
 import styles from "./LaptopHero.module.css";
 
 type Phase = "open" | "tilt" | "stable" | "countdown" | "bloom" | "face" | "locked";
@@ -16,7 +17,7 @@ const STEPS: { id: Phase[]; label: string }[] = [
   { id: ["open", "tilt", "stable"], label: "Tilt below 75°" },
   { id: ["countdown"], label: "5 s countdown" },
   { id: ["bloom", "face"], label: "Silicon Mode" },
-  { id: ["locked"], label: "Locked to your PIN" },
+  { id: ["locked"], label: "Locked" },
 ];
 
 function easeInOut(x: number) {
@@ -113,6 +114,7 @@ export function LaptopHero() {
     return () => cancelAnimationFrame(raf);
   }, [run, apply, started]);
 
+  const [motionPaused] = useMotionPause();
   const faceOn = phase === "bloom" || phase === "face" || phase === "locked";
   const step = STEPS.findIndex((s) => s.id.includes(phase));
 
@@ -133,7 +135,7 @@ export function LaptopHero() {
                 </div>
                 <span className={styles.dont}>Do not enter Silicon Mode</span>
                 <div className={styles.face}>
-                  <FacePreview face="orbit" paused={!faceOn || !visible} className={styles.faceCanvas} />
+                  <FacePreview face="bounce" paused={motionPaused || !faceOn || !visible} className={styles.faceCanvas} />
                 </div>
                 <div className={styles.wave} aria-hidden="true" />
                 <span className={styles.locked}>

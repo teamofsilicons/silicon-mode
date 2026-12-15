@@ -132,8 +132,8 @@ struct SettingsModePane: View {
                 SettingsCard {
                     SettingsTriggerPicker()
                     SettingsDivider(inset: 0)
-                    SettingsRow(icon: "cpu", title: "Require running agents for lid tilt",
-                                detail: "Turn off to start with a tilt even when no agents are running.") {
+                    SettingsRow(icon: "cpu", title: "Require an active agent for lid tilt",
+                                detail: "A connected Silicon counts as active, even with no open sessions.") {
                         Toggle("Require agents for lid tilt", isOn: $model.settings.requireAgentsRunning).settingsSwitch()
                     }
                     SettingsDivider(inset: 54)
@@ -162,9 +162,9 @@ struct SettingsModePane: View {
     private var triggerDescription: String {
         let angle = SettingsFormat.degrees(model.settings.thresholdAngle)
         switch model.settings.entryTriggers {
-        case .both: return "Tilt below \(angle) or leave your Mac idle for 3 minutes while agents run. Any input cancels the idle countdown."
+        case .both: return "While an agent runs or a Silicon is connected, tilt below \(angle) or leave your Mac idle for 3 minutes."
         case .tilt: return "Tilt below \(angle) and hold the lid steady."
-        case .inactivity: return "After 3 minutes without input while agents run. Move the pointer or type to cancel."
+        case .inactivity: return "After 3 minutes without input while an agent runs or a Silicon is connected. Move the pointer or type to cancel."
         }
     }
 
@@ -214,7 +214,7 @@ struct SettingsDebugPane: View {
                     stateRow("Lid trigger", model.armed ? "Armed" : "Re-arming", extra: model.rearmRemaining.map { "\(Int($0)) s" })
                     stateRow("Countdown", model.countdownRemaining.map { String(format: "%.1f s", $0) } ?? "—")
                     stateRow("Grace", model.graceRemaining.map { "\(Int($0)) s" } ?? "—")
-                    stateRow("Agents", "\(model.counts.running) running", extra: "\(model.counts.needsYou) need you · \(model.counts.finished) finished · \(model.counts.total) total")
+                    stateRow("Agents", "\(model.counts.running) active", extra: "\(model.counts.connected) connected · \(model.agentsNeedingAttention) need you · \(model.counts.finished) finished · \(model.counts.total) total")
                     stateRow("PIN", SettingsPinStatus.shared.isSet ? "Set" : "Not set")
                 }
                 .padding(16)
@@ -329,7 +329,7 @@ struct SettingsDebugPane: View {
         m.sounds.preview(panicSoundID: m.settings.panicSoundID, volume: m.settings.panicVolume)
         guard m.settings.panicEnabled else { note = "Panic is turned off under Panic. You heard the sound preview only."; return }
         guard m.runningAgents > 0 else {
-            note = "Panic only fires while agents are running. Start an agent, then test again. (Sound preview played.)"
+            note = "Start an agent or connect a Silicon to test the alarm. (Sound preview played.)"
             return
         }
         Task { @MainActor in
@@ -364,7 +364,7 @@ struct SettingsDebugPane: View {
         if !model.settings.entryTriggers.tiltEnabled { return "Turn on lid tilt under Silicon Mode to test this countdown." }
         if !model.armed { return "Keep the lid up until the tilt trigger re-arms." }
         if model.settings.requireAgentsRunning && model.runningAgents == 0 {
-            return "Lid tilt requires a running agent with your current settings."
+            return "Lid tilt requires a running agent or a connected Silicon with your current settings."
         }
         return "The countdown didn't start. The angle may not have settled yet. Try again."
     }

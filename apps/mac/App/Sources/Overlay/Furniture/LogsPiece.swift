@@ -3,7 +3,7 @@ import AppKit
 import SiliconModeKit
 
 /// The logs piece, like Safari's tab bar: a row of capsule tabs, one per agent Silicon Mode shows
-/// (needs you, working, error, finished), and under it every line the mode's log book holds for
+/// (needs you, working, connected, error, finished), and under it every line the mode's log book holds for
 /// the selected agent, oldest at the top, in a native text view that follows the tail
 /// (`LogTextView`).
 ///
@@ -458,7 +458,8 @@ private struct LogBody: View {
     var body: some View {
         let lines = LogsPiece.events(session, model: model, preview: preview)
         if lines.isEmpty {
-            LogEmptyNote(text: session.state.isRunning ? "Waiting for the first step…" : "No activity since Silicon Mode began.")
+            let awaitingStep = session.state == .working || session.state == .needsYou
+            LogEmptyNote(text: awaitingStep ? "Waiting for the first step…" : "No activity since Silicon Mode began.")
         } else if HUDRender.isSnapshot {
             flat(lines)
         } else {

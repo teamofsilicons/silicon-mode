@@ -17,7 +17,7 @@ struct HeroCard: View {
     private var night: Bool { state.isOn || scheme == .dark }
 
     private var agentDots: [HingeGlyph.AgentDot] {
-        let live = sessions.filter { $0.phase == .working || $0.phase == .needsYou }
+        let live = sessions.filter { $0.phase == .working || $0.phase == .needsYou || $0.phase == .connected }
         if live.isEmpty, let st = status {
             let n = (st.agentsWorking ?? 0) + (st.agentsWaiting ?? 0)
             return (0..<min(n, 10)).map { i in

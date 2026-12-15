@@ -325,14 +325,14 @@ struct ChompStatusSpec: Identifiable, Equatable {
     var symbolID: String { "chomp.status:" + id }
 
     init?(_ s: AgentSession) {
-        guard s.state != .working else { return nil }
+        guard !s.state.animatesOnFace else { return nil }
         let last = s.recentEvents.last.map { FBEventKind.shortText($0, max: 80) }
         let (title, detail): (String, String?) = switch s.state {
         case .needsYou: (s.pendingQuestions.first?.title ?? "Needs you", s.pendingQuestions.first?.detail ?? last)
         case .finished: ("Finished", last)
         case .idle: ("Resting", last)
         case .error: ("Hit an error", last)
-        case .working: ("", nil)
+        case .working, .connected: ("", nil)
         }
         id = s.id
         state = s.state
@@ -498,7 +498,7 @@ final class ChompSim {
     private func ensure(_ id: String, session: AgentSession?, plan: ChompPlan, first: Bool) {
         let target = plan.targets[id] ?? .zero
         let state = session?.state ?? .working
-        let wantFront = plan.isPanicking || state != .working
+        let wantFront = plan.isPanicking || !state.animatesOnFace
         let lane: ChompLane
         var isNew = false
         if let l = lanes[id] {
@@ -509,7 +509,7 @@ final class ChompSim {
             lane.state = state
             lane.front = wantFront
             lane.prevFront = wantFront
-            lane.rate = state == .working && !plan.isPanicking ? 1 : 0
+            lane.rate = state.animatesOnFace && !plan.isPanicking ? 1 : 0
             if state == .finished { lane.confettiAt = now }
             lanes[id] = lane
             isNew = true
@@ -566,7 +566,7 @@ final class ChompSim {
             lane.alpha = FB.approach(lane.alpha, lane.present ? 1 : 0, rate: 5, dt: dt)
             if !lane.present && lane.alpha < 0.01 { dead.append(lane.id); continue }
 
-            let running = lane.state == .working && !plan.isPanicking
+            let running = lane.state.animatesOnFace && !plan.isPanicking
             let target: Double = running ? 1 : 0
             lane.rate = FB.approach(lane.rate, target, rate: target > lane.rate ? 2.2 : 5.5, dt: dt)
             if lane.rate < 0.002 && target == 0 { lane.rate = 0 }
@@ -622,7 +622,7 @@ struct ChompPainter {
         case .finished: Theme.Night.success
         case .idle: Theme.Night.muted
         case .error: Theme.Night.danger
-        case .working: .clear
+        case .working, .connected: .clear
         }
     }
 
@@ -733,7 +733,7 @@ struct ChompPainter {
         // Header (symbol) + sonar ring
         if let s = lane.session, let sym = g.resolveSymbol(id: s.id) {
             let markC = CGPoint(x: geo.headerX + 17 * u, y: geo.rect.midY)
-            if s.state == .working || s.state == .needsYou {
+            if s.state.isRunning {
                 let period = s.state == .needsYou ? 1.4 : 2.5
                 let p = (t / period + Double(lane.seed % 100) / 100).truncatingRemainder(dividingBy: 1)
                 // A Silicon's rounded-square avatar reaches further out than a round mark.
@@ -790,7 +790,7 @@ struct ChompPainter {
 
         // Stopped lanes clear their pellets from under the status text and dim the rest.
         let status = lane.session.flatMap { statusLayout(&g, $0, geo, since: since) }
-        let stopped = lane.session != nil && (state != .working || plan.isPanicking) ? 1 - FB.clamp(lane.rate) : 0
+        let stopped = lane.session != nil && (!state.animatesOnFace || plan.isPanicking) ? 1 - FB.clamp(lane.rate) : 0
         let clearEnd = status.map { $0.x + $0.width + 28 * u } ?? geo.mouthX + 0.5 * geo.laneH
 
         // Back half of the chomper, then pellets, then the front half (so bites land inside the mouth).
@@ -820,7 +820,7 @@ struct ChompPainter {
             case .finished: .happy
             case .idle: .sleepy
             case .error: .dizzy
-            case .working: .content
+            case .working, .connected: .content
             }
             chomper.drawFront(&g, at: base, expression: expr, t: t, since: since, blink: blink,
                               turnScale: turnScale, hop: hop, seed: lane.seed)
@@ -1044,7 +1044,7 @@ struct ChompPainter {
 
     /// Where a stopped lane's status text goes (right of its prop), with its laid-out symbols.
     private func statusLayout(_ g: inout GraphicsContext, _ s: AgentSession, _ geo: ChompLaneGeo, since: Double) -> StatusLayout? {
-        guard s.state != .working, !plan.isPreview else { return nil }
+        guard !s.state.animatesOnFace, !plan.isPreview else { return nil }
         let u = geo.u
         let x: CGFloat = switch s.state {
         case .needsYou: geo.mouthX + 0.76 * geo.laneH + 22 * u

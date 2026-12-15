@@ -6,6 +6,8 @@ public enum AgentState: String, Codable, Sendable, CaseIterable, Comparable {
     case needsYou = "needs_you"
     /// Actively generating / running tools.
     case working
+    /// A Silicon is present for as long as its interpreter reports a connection.
+    case connected
     /// Finished its turn; nothing pending.
     case finished
     /// Alive but quiet for a while.
@@ -16,6 +18,7 @@ public enum AgentState: String, Codable, Sendable, CaseIterable, Comparable {
         switch self {
         case .needsYou: "Needs you"
         case .working: "Working"
+        case .connected: "Connected"
         case .finished: "Finished"
         case .idle: "Idle"
         case .error: "Error"
@@ -24,13 +27,20 @@ public enum AgentState: String, Codable, Sendable, CaseIterable, Comparable {
 
     /// Sort order: most urgent first.
     public var rank: Int {
-        switch self { case .needsYou: 0; case .working: 1; case .error: 2; case .finished: 3; case .idle: 4 }
+        switch self {
+        case .needsYou: 0
+        case .working: 1
+        case .connected: 2
+        case .error: 3
+        case .finished: 4
+        case .idle: 5
+        }
     }
 
     public static func < (l: AgentState, r: AgentState) -> Bool { l.rank < r.rank }
 
     /// Counts as "agents running" for auto-entry and panic.
-    public var isRunning: Bool { self == .working || self == .needsYou }
+    public var isRunning: Bool { self == .working || self == .needsYou || self == .connected }
 }
 
 public struct AgentProviderInfo: Codable, Hashable, Sendable {
@@ -155,6 +165,9 @@ public struct AgentSession: Codable, Hashable, Sendable, Identifiable {
         self.identity = identity
     }
 
+    /// A connected Silicon can have a question without changing its connection state.
+    public var needsAttention: Bool { state == .needsYou || !pendingQuestions.isEmpty }
+
     /// Project folder name for display.
     public var projectName: String? {
         guard let cwd, !cwd.isEmpty else { return nil }
@@ -273,6 +286,7 @@ public struct AgentIdentity: Codable, Hashable, Sendable {
 public struct AgentCounts: Equatable, Sendable, Codable {
     public var needsYou = 0
     public var working = 0
+    public var connected = 0
     public var finished = 0
     public var idle = 0
     public var error = 0
@@ -284,6 +298,7 @@ public struct AgentCounts: Equatable, Sendable, Codable {
             switch s.state {
             case .needsYou: needsYou += 1
             case .working: working += 1
+            case .connected: connected += 1
             case .finished: finished += 1
             case .idle: idle += 1
             case .error: error += 1
@@ -291,8 +306,8 @@ public struct AgentCounts: Equatable, Sendable, Codable {
         }
     }
 
-    public var running: Int { needsYou + working }
-    public var total: Int { needsYou + working + finished + idle + error }
+    public var running: Int { needsYou + working + connected }
+    public var total: Int { running + finished + idle + error }
 }
 
 /// Text helpers shared by providers when summarizing events.

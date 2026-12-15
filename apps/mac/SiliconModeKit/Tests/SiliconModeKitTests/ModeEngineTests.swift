@@ -314,6 +314,12 @@ struct Rig {
         #expect(r.engine.phase.active?.isPanicking == false)
     }
 
+    @Test func bounceIsTheDefaultWhenNoFaceWasChosen() throws {
+        #expect(ModeSettings().faceID == "bounce")
+        let unconfigured = try JSONDecoder().decode(ModeSettings.self, from: Data("{}".utf8))
+        #expect(unconfigured.faceID == "bounce")
+    }
+
     @Test func settingsDecodeTolerantly() throws {
         let json = #"{"thresholdAngle": 60, "unknownKey": 5, "faceID": "orbit"}"#.data(using: .utf8)!
         let s = try JSONDecoder().decode(ModeSettings.self, from: json)

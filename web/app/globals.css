@@ -207,3 +207,6 @@ code, kbd, samp, pre {
     transition-duration: 1ms !important;
   }
 }
+
+html:has(dialog[open]) { overflow: hidden; }
+html { scroll-padding-top: 56px; }

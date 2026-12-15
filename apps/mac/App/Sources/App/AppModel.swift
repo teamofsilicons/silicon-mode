@@ -63,6 +63,7 @@ final class AppModel {
     /// Every session shown (menu bar, furniture, faces). Includes QA demo agents.
     var sessions: [AgentSession] { snapshot.sessions }
     var counts: AgentCounts { snapshot.counts }
+    var agentsNeedingAttention: Int { sessions.count(where: \.needsAttention) }
     /// Questions shown, oldest first (QA demo questions first of all).
     var pendingQuestions: [AgentQuestion] { snapshot.pendingQuestions }
     /// Agents running as the mode engine counts them (and Settings' panic test and entry hint, which

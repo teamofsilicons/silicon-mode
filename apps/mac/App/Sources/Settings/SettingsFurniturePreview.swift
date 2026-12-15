@@ -1231,6 +1231,7 @@ private struct LogsSilhouette: View {
     private func glyph(_ s: AgentState) -> some View {
         switch s {
         case .needsYou: Circle().fill(Theme.Night.peach).frame(width: 7, height: 7)
+        case .connected: Circle().fill(Theme.Night.lavender).frame(width: 6, height: 6)
         case .working: Circle().fill(Theme.Night.accent).frame(width: 6, height: 6)
         case .finished: Image(systemName: "checkmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.Night.success)
         case .error: Image(systemName: "exclamationmark").font(.system(size: 9, weight: .bold)).foregroundStyle(Theme.Night.danger)

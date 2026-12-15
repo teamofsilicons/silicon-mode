@@ -609,7 +609,7 @@ struct ClockEqualizer: View {
     var body: some View {
         let interval = switch state {
         case .working, .needsYou, .error: frameInterval
-        case .finished, .idle: max(frameInterval, 1.0 / 20)
+        case .connected, .finished, .idle: max(frameInterval, 1.0 / 20)
         }
         TimelineView(.animation(minimumInterval: interval, paused: timing.paused || state == .idle)) { tl in
             let t = timing.t(tl.date)
@@ -623,6 +623,8 @@ struct ClockEqualizer: View {
                     let x = Double(i)
                     var v: Double
                     switch state {
+                    case .connected:
+                        v = 0.32 + 0.12 * sin(tt + x * 0.55 + seed)
                     case .working:
                         let env = 0.55 + 0.45 * exp(-pow((x - 4) / 3.2, 2))
                         v = 0.16 + 0.84 * env * abs(FaceA.wave(tt * 3.3 + x * 0.62, seed + x * 0.9))

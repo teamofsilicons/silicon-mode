@@ -10,7 +10,7 @@ struct AgentGroupModel: Identifiable, Equatable {
 }
 
 enum MenuBarAgentGroups {
-    static let order: [AgentState] = [.needsYou, .working, .error, .finished, .idle]
+    static let order: [AgentState] = [.needsYou, .working, .connected, .error, .finished, .idle]
 
     /// Groups in urgency order. Sessions whose questions already show as cards are left out of
     /// "Waiting on you". Rows are ordered by start time so the 2 s refresh never reshuffles them.
@@ -27,6 +27,7 @@ enum MenuBarAgentGroups {
         switch s {
         case .needsYou: "Waiting on you"
         case .working: "Working"
+        case .connected: "Connected"
         case .error: "Stopped"
         case .finished: "Finished"
         case .idle: "Idle"
@@ -49,7 +50,7 @@ struct AgentRowModel: Equatable {
     let identity: AgentIdentity?
     let title: String
     let subtitle: String
-    let elapsed: String
+    let elapsed: String?
     let state: AgentState
     /// Only filled for expanded rows (keeps collapsed rows stable across ticks).
     let events: [Line]
@@ -60,10 +61,11 @@ struct AgentRowModel: Equatable {
         identity = s.identity
         let providerName = ProviderCatalog.info(for: s.provider).name
         title = s.title.isEmpty ? (s.projectName ?? providerName) : s.title
-        // A Silicon's subtitle says what its ISIs are doing; others say which project.
-        let context = s.identity.flatMap { $0.members.isEmpty ? nil : $0.membersSummary } ?? s.projectName ?? providerName
+        let context = s.identity?.handle ?? s.projectName ?? providerName
         subtitle = [context, s.recentEvents.last?.text].compactMap { $0 }.joined(separator: " · ")
         switch s.state {
+        case .connected:
+            elapsed = nil
         case .working, .needsYou:
             elapsed = MBFormat.elapsed(now.timeIntervalSince(s.startedAt ?? s.updatedAt))
         case .finished, .idle, .error:
@@ -148,11 +150,13 @@ struct AgentRow: View, Equatable {
                     }
                     .lineLimit(1)
                     Spacer(minLength: 6)
-                    Text(row.elapsed)
-                        .font(Theme.allo(11.5, .medium))
-                        .monospacedDigit()
-                        .foregroundStyle(Theme.textMuted)
-                        .contentTransition(.opacity)
+                    if let elapsed = row.elapsed {
+                        Text(elapsed)
+                            .font(Theme.allo(11.5, .medium))
+                            .monospacedDigit()
+                            .foregroundStyle(Theme.textMuted)
+                            .contentTransition(.opacity)
+                    }
                     Image(systemName: "chevron.right")
                         .font(.system(size: 9, weight: .bold))
                         .foregroundStyle(Theme.textMuted)
@@ -166,7 +170,7 @@ struct AgentRow: View, Equatable {
             }
             .buttonStyle(.plain)
             .onHover { h in withAnimation(MB.Motion.hover) { hover = h } }
-            .accessibilityLabel("\(row.title), \(row.state.label), \(row.elapsed)")
+            .accessibilityLabel([row.title, row.state.label, row.elapsed].compactMap { $0 }.joined(separator: ", "))
             .accessibilityHint(expanded ? "Hides recent events" : "Shows recent events")
 
             if expanded {

@@ -99,7 +99,12 @@ data class AgentSession(
     @SerialName("started_at") val startedAt: String? = null,
     @SerialName("last_event_at") val lastEventAt: String? = null,
     @SerialName("ended_at") val endedAt: String? = null,
-)
+    val meta: JsonObject? = null,
+) {
+    val connectedSilicon: Boolean
+        get() = provider == "silicon" && endedAt == null && meta?.get("presence") == JsonPrimitive("connected")
+    val disconnectedSilicon: Boolean get() = provider == "silicon" && endedAt != null
+}
 
 @Serializable
 data class AgentEvent(

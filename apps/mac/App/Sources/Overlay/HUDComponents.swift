@@ -73,6 +73,7 @@ enum HUDTint {
     static func state(_ s: AgentState) -> Color {
         switch s {
         case .needsYou: needsYou
+        case .connected: Theme.Night.lavender
         case .working: working
         case .finished: finished
         case .error: error
@@ -84,6 +85,7 @@ enum HUDTint {
     static func symbol(_ s: AgentState) -> String {
         switch s {
         case .needsYou: "bell.badge.fill"
+        case .connected: "link"
         case .working: "ellipsis.circle.fill"
         case .finished: "checkmark.circle.fill"
         case .error: "exclamationmark.circle.fill"

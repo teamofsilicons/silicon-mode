@@ -198,7 +198,7 @@ struct AgentAvatarSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 22) {
-            row("Silicon · state", provider: "silicon", identity: Self.silicon, states: [.working, .needsYou, .finished, .error, .idle])
+            row("Connected Silicon", provider: "silicon", identity: Self.silicon, states: [.connected])
             row("Silicon · no state", provider: "silicon", identity: Self.duo, states: [nil])
             row("Providers", provider: "claude-code", identity: nil, states: [.working, .needsYou])
             HStack(spacing: 18) {

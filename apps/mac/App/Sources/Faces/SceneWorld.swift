@@ -8,7 +8,7 @@ private typealias Four = SIMD4<Float>
 
 struct SceneFrame {
     var display = SIMD4<Float>()   // logical width, height, pixel width, height
-    var stats = SIMD4<Float>()     // seconds, visible count, working count, local clock in minutes
+    var stats = SIMD4<Float>()     // seconds, visible count, active count, local clock in minutes
     var flags = SIMD4<Float>()     // titles, optional scenery, trails, phone/preview
     var style = SIMD4<Float>()     // width of room/window, tilt, material, secondary option
     var light = SIMD4<Float>()     // animation time, phosphor age, reduced motion, reserved
@@ -39,7 +39,7 @@ final class SceneWorld {
         var bend: Float = 0
         var stateCode: Float {
             switch state {
-            case .working: 0
+            case .working, .connected: 0
             case .idle, .needsYou: 1
             case .finished: 2
             case .error: 3
@@ -80,7 +80,7 @@ final class SceneWorld {
             let variant = (0..<6).first { v in !players.contains { $0.variant == v } } ?? 0
             players.append(Player(id: s.id, variant: variant, state: s.state, lastEvent: s.recentEvents.last?.id,
                                   changed: s.state == .finished ? -4 : -30, event: s.state == .working ? now : -30,
-                                  running: s.state == .working ? 1 : 0))
+                                  running: s.state.animatesOnFace ? 1 : 0))
         }
         for i in players.indices {
             guard let s = byID[players[i].id] else { continue }
@@ -115,7 +115,7 @@ final class SceneWorld {
     private func tick(_ seconds: Double) {
         let dt = Float(seconds * speed)
         for i in players.indices {
-            let target: Float = players[i].state == .working ? 1 : 0
+            let target: Float = players[i].state.animatesOnFace ? 1 : 0
             players[i].running += (target - players[i].running) * (1 - exp(-Float(seconds)*3))
             players[i].phase += seconds * speed * Double(0.16 + 0.84 * players[i].running)
         }
@@ -176,11 +176,11 @@ final class SceneWorld {
         let localTime = Calendar.current.dateComponents([.hour, .minute], from: date)
         let minutes = Float((localTime.hour ?? 0) * 60 + (localTime.minute ?? 0))
         let n = players.count
-        let working = players.filter { $0.state == .working }.count
+        let active = players.filter { $0.state.animatesOnFace }.count
         let first = Float(time.truncatingRemainder(dividingBy: 3600))
         var f = SceneFrame()
         f.display = Four(size.x, size.y, pixels.x, pixels.y)
-        f.stats = Four(first, Float(n), Float(working), inputs.showClock ? minutes : -1)
+        f.stats = Four(first, Float(n), Float(active), inputs.showClock ? minutes : -1)
         f.flags = Four(inputs.bool("titles", true) ? 1 : 0, 1, inputs.bool("trails", true) ? 1 : 0, inputs.isPreview ? 1 : 0)
         f.light = Four(Float(angle.truncatingRemainder(dividingBy: 3600)), Float(delta), reduced ? 1 : 0, 0)
         let fit = min(1.12, size.x / 1600)

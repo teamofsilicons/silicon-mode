@@ -79,7 +79,7 @@ data class HomeData(
     val error: String?,
 )
 
-private val stateOrder = listOf(AgentUiState.NeedsYou, AgentUiState.Working, AgentUiState.Idle, AgentUiState.Failed, AgentUiState.Finished)
+private val stateOrder = listOf(AgentUiState.NeedsYou, AgentUiState.Working, AgentUiState.Connected, AgentUiState.Idle, AgentUiState.Failed, AgentUiState.Finished)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -101,7 +101,7 @@ fun HomeScreen(
         data.feed.events.groupBy { it.sessionId }.mapValues { (_, list) -> list.maxByOrNull { it.id } }
     }
     val agents = remember(data.feed.sessions) {
-        data.feed.sessions.sortedWith(
+        data.feed.sessions.filterNot { it.disconnectedSilicon }.sortedWith(
             compareBy<AgentSession> { stateOrder.indexOf(AgentUiState.of(it)) }
                 .thenByDescending { Times.parse(it.lastEventAt) },
         )
@@ -136,7 +136,9 @@ fun HomeScreen(
                 return@LazyColumn
             }
 
-            item(key = "hero:${mac.device.id}") { HeroCard(mac, now, Modifier.animateItem()) }
+            item(key = "hero:${mac.device.id}") {
+                HeroCard(mac, now, Modifier.animateItem(), connected = agents.count { it.connectedSilicon })
+            }
             item(key = "counts") { CountsRow(mac, data.feed) }
 
             val questions = data.feed.questions
@@ -437,8 +439,10 @@ private fun AgentRow(
             Spacer(Modifier.width(10.dp))
             Column(horizontalAlignment = Alignment.End) {
                 StatePill(state)
-                Spacer(Modifier.height(6.dp))
-                Text(Format.ago(session.lastEventAt, now), style = SiliconType.hint.copy(fontFeatureSettings = "tnum"), color = c.textFaint)
+                if (!session.connectedSilicon) {
+                    Spacer(Modifier.height(6.dp))
+                    Text(Format.ago(session.lastEventAt, now), style = SiliconType.hint.copy(fontFeatureSettings = "tnum"), color = c.textFaint)
+                }
             }
         }
     }

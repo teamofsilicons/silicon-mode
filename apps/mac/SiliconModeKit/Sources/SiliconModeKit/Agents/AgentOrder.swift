@@ -2,7 +2,7 @@ import Foundation
 
 extension AgentSession {
     /// The order agents are listed in (the hub's snapshot, and so the menu bar and the overlay):
-    /// most urgent state first (needs you, working, error, finished, idle), then most recently
+    /// most urgent state first (needs you, working, connected, error, finished, idle), then most recently
     /// updated first.
     public static func urgencyOrder(_ a: AgentSession, _ b: AgentSession) -> Bool {
         a.state != b.state ? a.state < b.state : a.updatedAt > b.updatedAt

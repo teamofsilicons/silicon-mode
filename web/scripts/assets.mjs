@@ -22,3 +22,12 @@ for (const target of targets) {
 }
 await copyFile(join(fonts, "OFL.txt"), join(web, "public", "fonts", "OFL.txt"));
 console.log(`assets: Allo ${(bytes.length / 1024).toFixed(0)} KiB → app/fonts, public/fonts`);
+
+// Keep the web preview on the same provider artwork as the Mac app.
+// See apps/mac/App/Resources/Logos/SOURCES.md for provenance.
+const marks = join(web, "public", "marks");
+await mkdir(marks, { recursive: true });
+for (const name of ["claude-code", "openai", "tos", "cursor", "opencode", "pi", "grok", "hermes-agent", "openclaw"]) {
+  const file = name + ".svg";
+  await copyFile(join(web, "..", "apps", "mac", "App", "Resources", "Logos", file), join(marks, file));
+}

@@ -205,6 +205,7 @@ struct SettingsAgentsPane: View {
             HStack(spacing: 8) {
                 if c.needsYou > 0 { stateBit(c.needsYou, "need you", .needsYou) }
                 if c.working > 0 { stateBit(c.working, "working", .working) }
+                if c.connected > 0 { stateBit(c.connected, "connected", .connected) }
                 if c.finished > 0 { stateBit(c.finished, "finished", .finished) }
                 if c.idle + c.error > 0 { stateBit(c.idle + c.error, "idle", .idle) }
             }

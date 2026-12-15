@@ -29,7 +29,7 @@ export function StatusCard({ device, status, counts, sessions }: {
   const mode: Mode = status?.mode ?? "off";
   const night = online && (mode === "active" || mode === "locked" || mode === "panic");
   const since = status ? (now - Date.parse(status.mode_since)) / 1000 : 0;
-  const face = isFaceId(status?.face) ? status!.face : "orbit";
+  const face = isFaceId(status?.face) ? status!.face : "bounce";
   const angle = status?.lid_angle ?? null;
 
   const agents: FaceAgent[] = sessions
@@ -39,7 +39,8 @@ export function StatusCard({ device, status, counts, sessions }: {
       const p = provider(s.provider);
       return {
         color: p.color, mono: p.mono,
-        state: s.state === "waiting" ? "waiting" : s.state === "finished" || s.state === "failed" ? "finished" : "working",
+        state: s.state === "connected" || s.state === "waiting" ? s.state
+          : s.state === "finished" || s.state === "failed" ? "finished" : "working",
       };
     });
 

@@ -10,7 +10,7 @@ import UserMenu from "@teamofsilicons/silicon-ui/user-menu";
 import { LogoMark } from "@/components/Logo";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { restoreUser, signOut, startSignIn } from "@/lib/cell";
-import { counts as countsOf, isOnline } from "@/lib/store";
+import { counts as countsOf, isOnline, visibleSessions } from "@/lib/store";
 import { useTheme } from "@/lib/theme";
 import type { CellUser } from "@/lib/types";
 import { AgentsList } from "./AgentsList";
@@ -124,7 +124,7 @@ function Signed({ source, user, onSignedOut }: { source: Source; user: CellUser 
   const device = state.selected ? state.devices[state.selected] : undefined;
   const heat = useHeatmap(source, days, scope === "this" ? state.selected : null, !dash.loading);
   const now = useNow(30_000);
-  const sessions = Object.values(state.sessions);
+  const sessions = visibleSessions(state);
 
   const doSignOut = useCallback(async () => {
     await signOut();

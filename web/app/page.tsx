@@ -1,116 +1,86 @@
 import Link from "next/link";
-import { ArrowRight, Download } from "lucide-react";
-import { ButtonLink } from "@teamofsilicons/silicon-ui/button-link";
+import { ArrowDownToLine, ArrowUpRight, Coffee, Fingerprint, LaptopMinimal } from "lucide-react";
 import { SiteHeader } from "@/components/SiteHeader";
 import { SiteFooter } from "@/components/SiteFooter";
+import { BounceHero } from "@/components/landing/BounceHero";
 import { LaptopHero } from "@/components/landing/LaptopHero";
-import { Steps } from "@/components/landing/Steps";
 import { FacesGallery } from "@/components/landing/FacesGallery";
 import { AgentsSection } from "@/components/landing/AgentsSection";
 import { Anywhere } from "@/components/landing/Anywhere";
 import { InView } from "@/components/landing/InView";
+import { FILE, VERSION } from "@/lib/mac-release";
 import styles from "./landing.module.css";
 
 export default function Home() {
   return (
     <>
       <SiteHeader />
-      <main>
-        <section className={`page ${styles.hero}`}>
-          <div className={`${styles.heroCopy} enter`}>
-            <span className={styles.eyebrow}>
-              <span className={styles.eyebrowDot} /> For Macs with agents running
-            </span>
-            <h1 className={styles.title}>
-              Close the lid halfway.
-              <br />
-              <span className={styles.titleSoft}>Your agents keep working.</span>
-            </h1>
-            <p className={styles.lede}>
-              Tilt your MacBook or leave your Mac idle for three minutes while an agent works. Silicon Mode keeps
-              your Mac awake, shows what’s happening and lets you answer questions from your phone or the web.
-            </p>
-            <div className={styles.ctas}>
-              <ButtonLink href="/download" variant="primary" size="lg" as={Link}>
-                <Download size={17} strokeWidth={2} aria-hidden="true" /> Download for Mac
-              </ButtonLink>
-              <ButtonLink href="/app" variant="secondary" size="lg" as={Link}>
-                Sign in to the dashboard
-              </ButtonLink>
-            </div>
-            <p className={styles.fine}>Free · macOS 26 or later · Lid tilt on supported MacBooks</p>
-          </div>
-          <LaptopHero />
-        </section>
+      <main className={styles.home}>
+        <BounceHero />
 
-        <section id="how" className={`page ${styles.section}`}>
-          <header className={styles.sectionHead}>
-            <span className={styles.kicker}>How it works</span>
-            <h2>Step away while your agents work.</h2>
-            <p>Choose when Silicon Mode starts and how long to wait before it locks.</p>
-          </header>
-          <Steps />
-        </section>
-
-        <section id="faces" className={`page ${styles.section}`}>
-          <header className={styles.sectionHead}>
-            <span className={styles.kicker}>Faces</span>
-            <h2>A screensaver that knows what your agents are doing.</h2>
-            <p>Six faces, rendered live on your Mac. These previews show the same three sample sessions in each scene.</p>
-          </header>
+        <section id="faces" className={"page " + styles.section}>
+          <h2>Six faces, rendered live on your Mac.<br />
+            <span>Preview the same three sessions in each scene.</span>
+          </h2>
           <FacesGallery />
         </section>
 
-        <section id="agents" className={`page ${styles.section}`}>
-          <header className={styles.sectionHead}>
-            <span className={styles.kicker}>Agents</span>
-            <h2>Every agent you run, at a glance.</h2>
-          </header>
-          <AgentsSection />
-        </section>
-
-        <section id="anywhere" className={`page ${styles.section}`}>
-          <div className={styles.split}>
-            <header className={`${styles.sectionHead} ${styles.left}`}>
-              <span className={styles.kicker}>Phone &amp; web</span>
-              <h2>Answer from anywhere.</h2>
-              <p>
-                When an agent asks for permission, the question reaches your phone and this website within a second or
-                two. The first answer wins — answer on the Mac and everywhere else shows it as answered.
-              </p>
-              <ul className={styles.list}>
-                <li>Live status for each Mac, kept separate</li>
-                <li>The last events from every agent</li>
-                <li>Questions with one-tap answers</li>
-                <li>A 24-hour × day map of when your agents run</li>
-              </ul>
-              <div className={styles.ctas}>
-                <ButtonLink href="/app" variant="primary" as={Link}>
-                  Open the dashboard
-                </ButtonLink>
-                <ButtonLink href="/app?demo" variant="ghost" as={Link}>
-                  Try it with sample data <ArrowRight size={15} strokeWidth={2} aria-hidden="true" />
-                </ButtonLink>
-              </div>
-              <p className={styles.fine}>iPhone and Android apps are on the way. The web dashboard works today.</p>
-            </header>
-            <InView once>
-              <Anywhere />
-            </InView>
+        <section id="how" className={styles.wash}>
+          <div className={"page " + styles.section + " " + styles.split}>
+            <div className={styles.text}>
+              <h2>How it works</h2>
+              <dl className={styles.steps}>
+                <div>
+                  <dt><LaptopMinimal />Tilt the lid or step away</dt>
+                  <dd>With an agent running or a Silicon connected, tilt a supported MacBook below 75° or leave your Mac idle for three minutes.</dd>
+                </div>
+                <div>
+                  <dt><Coffee />Your Mac stays awake</dt>
+                  <dd>After a five-second countdown, your screensaver appears. Follow each session, read the latest activity, and answer questions as they arrive.</dd>
+                </div>
+                <div>
+                  <dt><Fingerprint />Come back when you’re ready</dt>
+                  <dd>For the first minute you can exit freely. After that, use Touch ID or your six-digit PIN. An optional alarm sounds if someone closes the lid while agents are active.</dd>
+                </div>
+              </dl>
+            </div>
+            <div className={styles.laptop}><LaptopHero /></div>
           </div>
         </section>
 
-        <section className={`page ${styles.section}`}>
-          <div className={styles.band}>
-            <h2>Put your Mac in Silicon Mode.</h2>
-            <p>Sign in with Silicon Accounts to use it on your phone and the web. Everything else works without an account.</p>
-            <div className={styles.ctas}>
-              <ButtonLink href="/download" variant="primary" size="lg" as={Link}>
-                <Download size={17} strokeWidth={2} aria-hidden="true" /> Download for Mac
-              </ButtonLink>
-              <ButtonLink href="/app" variant="secondary" size="lg" as={Link}>
-                Sign in
-              </ButtonLink>
+        <section id="agents" className={"page " + styles.section + " " + styles.split}>
+          <div className={styles.text}>
+            <h2>One place for all your agents.</h2>
+            <p>Silicon Mode finds sessions on your Mac and shows what each one is doing, even when two agents use the same tool.</p>
+            <p>Each Silicon appears once, for as long as it’s connected. Questions from its individual sessions come through under its name.</p>
+          </div>
+          <AgentsSection />
+        </section>
+
+        <section id="anywhere" className={styles.wash}>
+          <div className={"page " + styles.section + " " + styles.split}>
+            <div className={styles.text}>
+              <h2>Answer from anywhere.</h2>
+              <p>When an agent needs a decision, reply from the screen or open the dashboard on your phone. Your answer syncs across devices.</p>
+              <p>See recent activity for each Mac and a daily map of when your agents worked.</p>
+              <div className={styles.actions}>
+                <Link className={styles.primary} href="/app">Open dashboard <ArrowUpRight size={15} /></Link>
+                <Link className={styles.secondary} href="/app?demo">Try with sample data</Link>
+              </div>
+            </div>
+            <InView once><Anywhere /></InView>
+          </div>
+        </section>
+
+        <section className={styles.end}>
+          <div className={"page " + styles.bottom}>
+            <div>
+              <h2>Put your Mac in Silicon Mode.</h2>
+              <p>Free for macOS 26 or later. All six faces work without an account.</p>
+            </div>
+            <div>
+              <a className={styles.download} href={FILE} download><ArrowDownToLine size={16} /> Download for Mac</a>
+              <Link className={styles.version} href="/download">Version {VERSION} &amp; installation <ArrowUpRight size={13} /></Link>
             </div>
           </div>
         </section>

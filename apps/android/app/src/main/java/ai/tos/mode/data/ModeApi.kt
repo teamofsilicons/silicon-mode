@@ -26,7 +26,7 @@ class ModeApi(private val cell: CellClient) {
 
     suspend fun sessions(deviceId: String, limit: Int = 50): List<AgentSession> = cell.get(
         "agent_sessions?select=id,device_id,provider,provider_session_id,title,cwd,project,model,state," +
-            "waiting_reason,started_at,last_event_at,ended_at&device_id=eq.$deviceId&order=last_event_at.desc&limit=$limit",
+            "waiting_reason,started_at,last_event_at,ended_at,meta&device_id=eq.$deviceId&order=last_event_at.desc&limit=$limit",
         ListSerializer(AgentSession.serializer()),
     )
 

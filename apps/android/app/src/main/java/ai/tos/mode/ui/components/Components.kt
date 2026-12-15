@@ -73,10 +73,10 @@ import kotlin.math.sin
 // ---------------- agent state ----------------
 
 enum class AgentUiState(val label: String) {
-    NeedsYou("Needs you"), Working("Working"), Finished("Finished"), Idle("Idle"), Failed("Error");
+    NeedsYou("Needs you"), Working("Working"), Connected("Connected"), Finished("Finished"), Idle("Idle"), Failed("Error");
 
     companion object {
-        fun of(session: AgentSession): AgentUiState = when (session.state) {
+        fun of(session: AgentSession): AgentUiState = if (session.connectedSilicon) Connected else when (session.state) {
             "waiting" -> NeedsYou
             "working", "starting" -> Working
             "finished" -> Finished
@@ -89,6 +89,7 @@ enum class AgentUiState(val label: String) {
 fun SiliconColors.stateColor(state: AgentUiState): Color = when (state) {
     AgentUiState.NeedsYou -> warning
     AgentUiState.Working -> accent
+    AgentUiState.Connected -> inkFrom
     AgentUiState.Finished -> success
     AgentUiState.Idle -> textMuted
     AgentUiState.Failed -> danger

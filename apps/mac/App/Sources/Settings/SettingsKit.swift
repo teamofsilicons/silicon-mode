@@ -572,22 +572,20 @@ struct SettingsStatusDot: View {
 struct SettingsModeStatus {
     let title: String
     let color: Color
-    let live: Bool
 
     init(_ model: AppModel) {
         switch model.phase {
         case .countdown:
-            title = "Counting down"; color = Theme.warning; live = true
+            title = "Counting down"; color = Theme.warning
         case .active(let a):
             if a.isPanicking { title = "Panic"; color = Theme.danger }
             else if a.locked { title = "Active · locked"; color = Theme.accent }
             else { title = "Active"; color = Theme.accent }
-            live = true
         case .idle:
-            if !model.settings.autoEnterEnabled { title = "Auto-entry off"; color = Theme.textMuted; live = false }
-            else if model.autoPausedUntil != nil { title = "Paused"; color = Theme.textMuted; live = false }
-            else if !model.armed && !model.settings.entryTriggers.inactivityEnabled { title = "Re-arming"; color = Theme.textMuted; live = false }
-            else { title = "Ready"; color = Theme.success; live = true }
+            if !model.settings.autoEnterEnabled { title = "Auto-entry off"; color = Theme.textMuted }
+            else if model.autoPausedUntil != nil { title = "Paused"; color = Theme.textMuted }
+            else if !model.armed && !model.settings.entryTriggers.inactivityEnabled { title = "Re-arming"; color = Theme.textMuted }
+            else { title = "Ready"; color = Theme.success }
         }
     }
 }

@@ -353,6 +353,13 @@ export function tailView(
   return { chips, filter, shown: (filter ? events.filter((e) => e.session_id === filter) : events).slice(0, limit) };
 }
 
+/** Keep event history available in the tail, but drop a Silicon from the agent list at disconnect. */
+export function visibleSessions(state: DashboardState): AgentSession[] {
+  return Object.values(state.sessions)
+    .filter((s) => s.provider !== "silicon" || !s.ended_at)
+    .map((s) => s.provider === "silicon" && s.meta?.presence === "connected" ? { ...s, state: "connected" } : s);
+}
+
 export interface Counts {
   working: number;
   waiting: number;
@@ -363,7 +370,7 @@ export interface Counts {
 /** Counts from the live session list; the Mac's own status row is the fallback before sessions load. */
 export function counts(state: DashboardState): Counts {
   const s = state.selected ? state.statuses[state.selected] : undefined;
-  const sessions = Object.values(state.sessions);
+  const sessions = visibleSessions(state);
   if (!state.ready || !sessions.length) {
     return {
       working: s?.agents_working ?? 0, waiting: s?.agents_waiting ?? 0,

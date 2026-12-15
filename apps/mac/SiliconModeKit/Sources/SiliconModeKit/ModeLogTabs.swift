@@ -74,7 +74,7 @@ public struct ModeLogTabs: Sendable, Equatable {
         let oldOrder = order
         order = ordered(sessions).map(\.id)
 
-        let needNow = Set(sessions.lazy.filter { $0.state == .needsYou }.map(\.id))
+        let needNow = Set(sessions.lazy.filter(\.needsAttention).map(\.id))
         let newNeed = sessions.filter { needNow.contains($0.id) && !needing.contains($0.id) }
             .max { $0.updatedAt != $1.updatedAt ? $0.updatedAt < $1.updatedAt : $0.id > $1.id }?.id
         needing = needNow
@@ -116,7 +116,7 @@ public struct ModeLogTabs: Sendable, Equatable {
         func latest(_ list: [AgentSession]) -> String? {
             list.max { $0.updatedAt != $1.updatedAt ? $0.updatedAt < $1.updatedAt : $0.id > $1.id }?.id
         }
-        return latest(sessions.filter { $0.state == .needsYou }) ?? latest(sessions)
+        return latest(sessions.filter(\.needsAttention)) ?? latest(sessions)
     }
 
     /// The tab that took `id`'s place: the next one still present, else the previous one.

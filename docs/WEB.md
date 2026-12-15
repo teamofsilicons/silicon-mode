@@ -13,7 +13,7 @@ colours on top (`app/globals.css`), Allo exactly as Accounts serves it
 
 | Path | What it is |
 |---|---|
-| `/` | Landing: the half-closing laptop hero (lid 108° → 62°, 5-s countdown with progressive blur, the bump-wave bloom into the Orbit face, then "Locked"), how it works, six recorded previews from the Mac renderer, supported agents, phone & web, download. |
+| `/` | The landing page opens with an interactive CRT preview of Bounce, the default Mac face. Visitors can adjust the agent count, show session titles, pause, or go fullscreen. It also includes recordings of all six Mac faces, a lid tilt demo, supported agents, the phone dashboard, and a Mac download. |
 | `/app` | Dashboard (signed in). Mac switcher (each Mac separate), live status card (mode, since, lid angle, counts, online; the Mac's own face runs in the card while it's in Silicon Mode), questions with answer buttons / free text, agents, live tail, and the 24-hour × day heatmap with streaks. `/app?demo` shows the same with sample data and fake liveness. |
 | `/auth/callback` | Web sign-in completion (cookie or token mode, see below). |
 | `/auth/mac`, `/auth/ios`, `/auth/android`, `/auth/app` | Native sign-in bounce pages: forward `#access_token=…` (or `?error=…`) to `ai.tos.mode://auth/callback`, strip it from history, show an "Open Silicon Mode" button. Plain static HTML in `public/auth/` + `bounce.js`/`bounce.css`; no inline script, no third-party code; served `no-store`, `no-referrer`, `default-src 'none'` CSP. |

@@ -8,6 +8,7 @@ import Foundation
 /// since entry". The ledger watches every snapshot of the mode and remembers what it saw:
 ///
 /// - working / needs you: shown.
+/// - connected: present for the lifetime of the connection, never retained as finished.
 /// - error: shown if it was updated at or after entry, or was seen running during this mode.
 /// - finished: shown if it was seen running during this mode, or updated at or after entry.
 /// - idle: shown only if it was seen running during this mode, displayed as finished (or as error
@@ -38,7 +39,7 @@ public struct ModeAgentLedger: Sendable {
     /// Most ghosts (sessions gone from the snapshot) kept; the oldest go first.
     private let ghostLimit: Int
 
-    /// Sorted needs you, working, error, finished; most recently active first within a group.
+    /// Sorted needs you, working, connected, error, finished; most recently active first within a group.
     public private(set) var visible: [AgentSession] = []
 
     public init(enteredAt: Date, ghostLimit: Int = 200) {
@@ -66,7 +67,7 @@ public struct ModeAgentLedger: Sendable {
         let livePids = Set(entries.values.filter(\.present).compactMap { e in e.last.pid.map { "\(e.last.provider)#\($0)" } })
         entries = entries.filter { _, e in
             guard !e.present else { return true }
-            guard e.shown || e.seenRunning else { return false }
+            guard e.last.state != .connected, e.shown || e.seenRunning else { return false }
             if e.last.nativeID.hasPrefix("pid-"), let pid = e.last.pid, livePids.contains("\(e.last.provider)#\(pid)") {
                 return false
             }
@@ -104,7 +105,7 @@ public struct ModeAgentLedger: Sendable {
             return settled(s, as: e.lastActiveState == .error || s.state == .error ? .error : .finished)
         }
         switch s.state {
-        case .working, .needsYou:
+        case .working, .needsYou, .connected:
             return s
         case .error, .finished:
             return e.seenRunning || s.updatedAt >= enteredAt ? s : nil

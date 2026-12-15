@@ -41,7 +41,7 @@ public final class UsageTracker: @unchecked Sendable {
 
     /// Record activity since the previous sample. Call every few seconds.
     /// - Parameters:
-    ///   - running: running agent sessions right now (working or waiting on the user).
+    ///   - running: active sessions (working, waiting for the user or connected).
     ///   - siliconModeActive: whether Silicon Mode is on.
     public func sample(at now: Date = Date(), running: [(id: String, provider: String)], siliconModeActive: Bool) {
         lock.lock(); defer { lock.unlock() }

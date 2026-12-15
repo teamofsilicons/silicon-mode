@@ -3,12 +3,12 @@ import Foundation
 /// Connected Silicons (silicon interpreter `silicon serve`, control API on loopback).
 ///
 /// - Which Silicons are connected: `POST /control {"action":"list"}` with the bearer token from
-///   `~/.silicon-interpreter/daemon.json` (kept in memory, never logged), at most every 10 s.
+///   `~/.silicon-interpreter/daemon.json` (kept in memory, never logged), on each hub scan.
 /// - Sessions and events are read from each Silicon's home on disk
 ///   (`<home>/.silicon/sessions/active/<isi>/<id>.json`, `…/events/<id>.jsonl`) — cheaper than `show`.
 /// - ISIs run with skip-permissions, so there are no approvals. An ISI whose turn ended on a line
 ///   ending in "?" is shown as a question and answered with `{"action":"send"}` (delivered immediately).
-/// - One row per Silicon: all of a Silicon's ISI sessions are grouped into one `AgentSession`
+/// - One row for every connected Silicon, including those without ISI sessions. The `AgentSession`
 ///   (`nativeID` = "si:<handle>") carrying an `AgentIdentity` (uuid + display name from
 ///   `<home>/.accounts/session.json`, only the `account` object; tokens are never decoded or kept).
 ///   `silicon.yaml` is never read: it holds the Silicon's secret token.
@@ -17,7 +17,10 @@ public final class SiliconProvider: AgentProvider, @unchecked Sendable {
     let env: MoreEnvironment
 
     struct Daemon: Sendable, Equatable { var pid: Int32; var port: Int; var token: String }
-    struct Connected: Sendable, Equatable { var id: String; var home: String?; var state: String }
+    struct Connected: Sendable, Equatable {
+        var id: String
+        var firstSeen: Date
+    }
 
     struct Record: Sendable {
         var id: String
@@ -36,8 +39,6 @@ public final class SiliconProvider: AgentProvider, @unchecked Sendable {
         var question: (seq: Int, text: String, at: Date?)?
         var natives: Set<String>
         var model: String?
-        /// Time of the last `start` event (the current / latest turn).
-        var turnStartedAt: Date? = nil
     }
 
     /// The Silicon's own account, from `<home>/.accounts/session.json` → `account`.
@@ -52,7 +53,6 @@ public final class SiliconProvider: AgentProvider, @unchecked Sendable {
         var isi: String
         var state: AgentState
         var updatedAt: Date
-        var turnStartedAt: Date?
         var model: String?
         var events: [AgentEvent]
         var questions: [AgentQuestion]
@@ -61,8 +61,7 @@ public final class SiliconProvider: AgentProvider, @unchecked Sendable {
     private struct State {
         var daemonStamp: FileStamp?
         var daemon: Daemon?
-        var silicons: [Connected] = []
-        var listAt: Date = .distantPast
+        var firstSeen: [String: Date] = [:]
         var records: [String: (FileStamp, Record?)] = [:]
         var tails: [String: (FileStamp, Tail)] = [:]
         var accounts: [String: (FileStamp?, Account?)] = [:]
@@ -76,28 +75,27 @@ public final class SiliconProvider: AgentProvider, @unchecked Sendable {
     var daemonFile: String { env.root("SILICON_INTERPRETER_HOME", ".silicon-interpreter").appendingPathComponent("daemon.json").path }
 
     public func scan(_ ctx: ScanContext) async -> [AgentSession] {
-        guard let d = daemon() else { env.index.setClaims([], owner: info.id); return [] }
-        if ctx.now.timeIntervalSince(state.current.listAt) >= 10 {
-            if let j = await control(d, "list", [:]) {
-                let list = j.array.compactMap { s -> Connected? in
-                    guard let id = s["id"].text else { return nil }
-                    return Connected(id: id, home: s["home"].text, state: s["state"].string ?? "")
-                }
-                state.withLock { $0.silicons = list; $0.listAt = ctx.now }
-            } else {
-                state.withLock { $0.listAt = ctx.now }
-            }
+        // The connection list is authoritative. A stale result must never arm the next
+        // countdown, even if the interpreter is unreachable or old ISI files remain.
+        guard let d = daemon(), let list = await control(d, "list", [:], timeout: 1.5) else {
+            state.withLock { $0.firstSeen.removeAll() }
+            env.index.setClaims([], owner: info.id)
+            return []
         }
+        let previous = state.current.firstSeen
+        var connected: [String: Date] = [:]
         var out: [AgentSession] = []
         var natives = Set<String>()
-        var seen = Set<String>()
-        for s in state.current.silicons where seen.insert(s.id).inserted {
-            guard let home = s.home.map({ expandHome($0) }) else { continue }
-            let parts = scanSilicon(s, home: home, ctx: ctx, pid: d.pid, natives: &natives)
-            if let grouped = group(s, parts: parts, account: account(home: home), pid: d.pid, maxEvents: ctx.maxEvents) {
-                out.append(grouped)
-            }
+        for item in list.array where item["state"].string == "connected" {
+            guard let id = item["id"].text, connected[id] == nil else { continue }
+            let silicon = Connected(id: id, firstSeen: previous[id] ?? ctx.now)
+            connected[id] = silicon.firstSeen
+            let home = item["home"].text.map(expandHome)
+            let parts = home.map { scanSilicon(silicon, home: $0, ctx: ctx, natives: &natives) } ?? []
+            out.append(group(silicon, parts: parts, account: home.flatMap(account(home:)),
+                             pid: d.pid, maxEvents: ctx.maxEvents))
         }
+        state.withLock { $0.firstSeen = connected }
         env.index.setClaims(natives, owner: info.id)
         return out
     }
@@ -109,7 +107,7 @@ public final class SiliconProvider: AgentProvider, @unchecked Sendable {
     }
 
     /// One `Part` per ISI session that is alive or recently active.
-    func scanSilicon(_ s: Connected, home: String, ctx: ScanContext, pid: Int32, natives: inout Set<String>) -> [Part] {
+    func scanSilicon(_ s: Connected, home: String, ctx: ScanContext, natives: inout Set<String>) -> [Part] {
         let base = (home as NSString).appendingPathComponent(".silicon/sessions")
         let active = (base as NSString).appendingPathComponent("active")
         var out: [Part] = []
@@ -156,7 +154,7 @@ public final class SiliconProvider: AgentProvider, @unchecked Sendable {
                         stateValue = .needsYou
                     }
                 }
-                out.append(Part(isi: r.isi, state: stateValue, updatedAt: lastAt, turnStartedAt: tail?.turnStartedAt,
+                out.append(Part(isi: r.isi, state: stateValue, updatedAt: lastAt,
                                 model: tail?.model, events: Array((tail?.events ?? []).suffix(ctx.maxEvents)),
                                 questions: questions))
             }
@@ -164,19 +162,10 @@ public final class SiliconProvider: AgentProvider, @unchecked Sendable {
         return out
     }
 
-    /// One row for the whole Silicon:
-    /// - state: the most urgent ISI state; `updatedAt`: the latest ISI activity
-    /// - `startedAt`: start of the current turn (latest `start` among the ISIs in that most urgent
-    ///   state, else the latest anywhere), so elapsed time means "this turn", not "since created"
-    /// - events: every ISI's, merged by time (ids are unique per ISI session)
-    /// - questions: every ISI's, `sessionID` pointing at the group; question ids are unchanged, so
-    ///   answers still route to the right ISI
-    func group(_ s: Connected, parts: [Part], account: Account?, pid: Int32, maxEvents: Int) -> AgentSession? {
-        guard let top = parts.min(by: { $0.state.rank < $1.state.rank }) else { return nil }
-        let state = top.state
-        let updatedAt = parts.map(\.updatedAt).max() ?? top.updatedAt
-        let startedAt = parts.filter { $0.state == state }.compactMap(\.turnStartedAt).max()
-            ?? parts.compactMap(\.turnStartedAt).max()
+    /// A Silicon has no turn clock. ISIs supply activity and questions independently of
+    /// presence. Preserve each question ID so a reply still reaches its originating ISI.
+    func group(_ s: Connected, parts: [Part], account: Account?, pid: Int32, maxEvents: Int) -> AgentSession {
+        let updatedAt = parts.map(\.updatedAt).max() ?? s.firstSeen
         let model = parts.sorted { $0.updatedAt > $1.updatedAt }.lazy.compactMap(\.model).first
         let events = parts.flatMap(\.events).enumerated()
             .sorted { $0.element.at != $1.element.at ? $0.element.at < $1.element.at : $0.offset < $1.offset }
@@ -197,8 +186,8 @@ public final class SiliconProvider: AgentProvider, @unchecked Sendable {
             avatarURL: account?.uuid.flatMap(AgentIdentity.irisAvatarURL(uuid:)),
             members: members.map { AgentIdentity.Member(name: $0.key, state: $0.value) }
                 .sorted { $0.state.rank != $1.state.rank ? $0.state.rank < $1.state.rank : $0.name < $1.name })
-        return AgentSession(provider: info.id, nativeID: s.id, title: identity.name, cwd: nil, state: state,
-                            startedAt: startedAt, updatedAt: updatedAt, pid: pid, model: model,
+        return AgentSession(provider: info.id, nativeID: s.id, title: identity.name, state: .connected,
+                            updatedAt: updatedAt, pid: pid, model: model,
                             recentEvents: Array(events.suffix(max(0, maxEvents))), pendingQuestions: questions,
                             identity: identity)
     }
@@ -269,7 +258,11 @@ public final class SiliconProvider: AgentProvider, @unchecked Sendable {
            let token = j["token"].string {
             d = Daemon(pid: pid, port: port, token: token)
         }
-        state.withLock { $0.daemonStamp = st; $0.daemon = d }
+        state.withLock {
+            if $0.daemon != d { $0.firstSeen.removeAll() }
+            $0.daemonStamp = st
+            $0.daemon = d
+        }
         guard let d, env.isAlive(d.pid) else { return nil }
         return d
     }
@@ -301,7 +294,6 @@ public final class SiliconProvider: AgentProvider, @unchecked Sendable {
         var lastText: (seq: Int, text: String, at: Date?)?
         var question: (seq: Int, text: String, at: Date?)?
         var model: String?
-        var turnStartedAt: Date?
         for line in lines {
             guard let e = J.parse(line) else { continue }
             let type = e["type"].string ?? ""
@@ -316,7 +308,6 @@ public final class SiliconProvider: AgentProvider, @unchecked Sendable {
                 events.add(id, at: at, .user, e["text"].string)
                 activity = .running
                 lastText = nil; question = nil
-                if type == "start", let at { turnStartedAt = at }
             case "text":
                 events.add(id, at: at, .assistant, e["text"].string)
                 if let t = e["text"].text { lastText = (seq, t, at) }
@@ -350,7 +341,7 @@ public final class SiliconProvider: AgentProvider, @unchecked Sendable {
             if let at, type != "config" { lastAt = at }
         }
         return Tail(events: events.tail(maxEvents), activity: activity, pendingTool: openTools.values.first, lastAt: lastAt,
-                    question: question, natives: natives, model: model, turnStartedAt: turnStartedAt)
+                    question: question, natives: natives, model: model)
     }
 }
 

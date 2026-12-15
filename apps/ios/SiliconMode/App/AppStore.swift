@@ -133,8 +133,9 @@ final class AppStore {
     var visibleSessions: [AgentSessionRow] {
         let now = Date()
         return sessions.filter { s in
-            switch s.phase {
-            case .needsYou, .working, .error: true
+            guard !s.isDisconnectedSilicon else { return false }
+            return switch s.phase {
+            case .needsYou, .working, .connected, .error: true
             case .finished, .idle: now.timeIntervalSince(s.lastEventAt ?? s.updatedAt ?? .distantPast) < 6 * 3600
             }
         }
@@ -405,7 +406,7 @@ final class AppStore {
         defer { loadingSelected = false }
         do {
             async let s = client.get("rest/v1/agent_sessions", [
-                "select": "id,device_id,provider,provider_session_id,title,cwd,project,model,state,waiting_reason,started_at,last_event_at,ended_at,updated_at",
+                "select": "id,device_id,provider,provider_session_id,title,cwd,project,model,state,waiting_reason,started_at,last_event_at,ended_at,updated_at,meta",
                 "device_id": "eq.\(id)", "order": "last_event_at.desc", "limit": "60",
             ], as: [AgentSessionRow].self)
             async let e = client.get("rest/v1/events", [

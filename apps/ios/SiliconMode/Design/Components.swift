@@ -61,6 +61,7 @@ extension AgentPhase {
         switch self {
         case .needsYou: Theme.warning
         case .working: Theme.accent
+        case .connected: Theme.siliconInkFrom
         case .finished: Theme.success
         case .idle: Theme.textMuted
         case .error: Theme.danger
@@ -71,6 +72,7 @@ extension AgentPhase {
         switch self {
         case .needsYou: Theme.Night.warning
         case .working: Theme.Night.accent
+        case .connected: Theme.Night.lavender
         case .finished: Theme.Night.success
         case .idle: Theme.Night.muted
         case .error: Theme.Night.danger
@@ -81,6 +83,7 @@ extension AgentPhase {
         switch self {
         case .needsYou: "hand.raised.fill"
         case .working: "circle.dashed"
+        case .connected: "link"
         case .finished: "checkmark.circle.fill"
         case .idle: "moon.zzz.fill"
         case .error: "exclamationmark.triangle.fill"

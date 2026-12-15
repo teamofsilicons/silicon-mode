@@ -10,3 +10,6 @@ public/fonts/AlloVariable.woff2
 public/fonts/OFL.txt
 .vercel
 .env*
+
+# Provider artwork copied from the Mac app by scripts/assets.mjs
+public/marks/

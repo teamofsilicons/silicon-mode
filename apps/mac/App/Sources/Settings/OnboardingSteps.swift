@@ -54,7 +54,7 @@ struct OnboardingWelcomeStep: View {
                 OnboardingTitle(text: "Silicon Mode", size: 34)
             }
             .padding(.top, 10)
-            Text("While agents work, tilt the lid or step away for 3 minutes. It stays awake, shows what they're up to, and guards the lid until you're back.")
+            Text("While an agent runs or a Silicon is connected, tilt the lid or step away for 3 minutes. It stays awake, shows what they're up to, and guards the lid until you're back.")
                 .alloText(15)
                 .foregroundStyle(Theme.textMuted)
                 .multilineTextAlignment(.center)
@@ -105,7 +105,7 @@ struct OnboardingHowStep: View {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 8) {
                     OnboardingTitle(text: "Tilt your lid to try it")
-                    OnboardingBody(text: "While agents run, tilt below \(SettingsFormat.degrees(saved)) or leave your Mac idle for 3 minutes.")
+                    OnboardingBody(text: "While an agent runs or a Silicon is connected, tilt below \(SettingsFormat.degrees(saved)) or leave your Mac idle for 3 minutes.")
                     HStack(spacing: 10) {
                         Button { capture.start(model: model, angle: live) } label: {
                             Label("Set with your lid…", systemImage: "laptopcomputer")
@@ -579,7 +579,7 @@ struct OnboardingDoneStep: View {
                 .padding(.bottom, 14)
             OnboardingTitle(text: "You're all set", size: 32)
                 .padding(.top, 4)
-            Text("While agents run, tilt below \(SettingsFormat.degrees(model.settings.thresholdAngle)) or step away for 3 minutes.")
+            Text("While an agent runs or a Silicon is connected, tilt below \(SettingsFormat.degrees(model.settings.thresholdAngle)) or step away for 3 minutes.")
                 .alloText(16)
                 .foregroundStyle(Theme.textSecondary)
                 .padding(.top, 8)

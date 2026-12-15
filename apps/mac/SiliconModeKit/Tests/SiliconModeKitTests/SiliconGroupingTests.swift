@@ -58,14 +58,12 @@ import Foundation
         #expect(rows.count == 1)
         let s = try #require(rows.first)
         #expect(s.id == "silicon:si:demo")
-        #expect(s.state == .needsYou)                       // most urgent of needs you (scout) and working (tidy)
+        #expect(s.state == .connected)
         #expect(s.cwd == nil)
         #expect(s.pid == 946)
         // Latest activity across ISIs (tidy's files are newer).
         #expect(s.updatedAt == MoreFixtures.now.addingTimeInterval(-30))
-        // Elapsed time is the current turn of the most urgent ISI (scout's last start), not when the
-        // persistent session was created.
-        #expect(s.startedAt == MoreDates.parse("2026-11-20T09:50:05Z"))
+        #expect(s.startedAt == nil)
         // Model of the most recently active ISI.
         #expect(s.model == "demo-haiku")
         // Members: most urgent first.
@@ -97,23 +95,30 @@ import Foundation
         let q = try #require(s.pendingQuestions.first)
         #expect(q.sessionID == "silicon:si:demo")
         #expect(q.title == "scout asks")
+        #expect(s.needsAttention && s.state == .connected)
+        let other = AgentSession(provider: "codex", nativeID: "other", title: "Other", state: .working,
+                                 updatedAt: s.updatedAt.addingTimeInterval(1))
+        var tabs = ModeLogTabs()
+        tabs.update([other, s])
+        #expect(tabs.selected == s.id)
+        let counts = AgentCounts([other, s])
+        #expect(counts.running == 2 && counts.connected == 1 && counts.working == 1)
         try await p.answer(q, with: AgentAnswer(questionID: q.id, text: "Go ahead.", source: .overlay))
         let sent = json(try #require(world.httpLog.current.last).body)
         let args = try #require(sent["args"] as? [String: String])
         #expect(args == ["silicon": "si:demo", "isi": "scout", "message": "Go ahead.", "id": Self.scoutID])
     }
 
-    @Test func turnStartFollowsTheWorkingISIWhenNothingNeedsYou() async throws {
+    @Test func workingAndFinishedISIsDoNotChangePresence() async throws {
         let f = world(); let p = f.p, home = f.home
         defer { withExtendedLifetime(f) {} }
-        // Scout's turn ends without a question: finished. Tidy keeps running: the group is working,
-        // and its elapsed time is tidy's current turn (the heartbeat that started at 10:03).
+        // Scout finishes while tidy keeps running.
         let events = MoreFixtures.text("silicon_events.jsonl").replacingOccurrences(of: "Should I send it to the team now?", with: "Sent.")
         home.write("si-home/.silicon/sessions/events/\(Self.scoutID).jsonl", text: events)
         let s = try #require(await p.scan(scanContext([])).first)
-        #expect(s.state == .working)
+        #expect(s.state == .connected)
         #expect(s.pendingQuestions.isEmpty)
-        #expect(s.startedAt == MoreDates.parse("2026-11-20T10:03:00Z"))
+        #expect(s.startedAt == nil)
         #expect(s.identity?.members.map(\.state) == [.working, .finished])
     }
 
@@ -164,26 +169,111 @@ import Foundation
         let rows = await p.scan(scanContext([]))
         #expect(rows.map(\.id).sorted() == ["silicon:si:demo", "silicon:si:two"])
         let two = try #require(rows.first { $0.nativeID == "si:two" })
-        #expect(two.state == .working)
+        #expect(two.state == .connected)
+        let counts = AgentCounts(rows)
+        #expect(counts.connected == 2 && counts.running == 2 && counts.total == 2)
+        #expect(counts.working == 0 && counts.finished == 0 && counts.needsYou == 0)
         #expect(two.title == "Two")
         #expect(two.identity?.members == [.init(name: "solo", state: .working)])
     }
 
-    @Test func groupPicksTheMostUrgentStateAndNoRowWithoutSessions() {
+    @Test func isiMetadataStaysSeparateFromPresence() {
         let p = SiliconProvider(env: FakeWorld().env(TempHome()))
-        let si = SiliconProvider.Connected(id: "si:x", home: "/nonexistent", state: "connected")
-        #expect(p.group(si, parts: [], account: nil, pid: 1, maxEvents: 10) == nil)
         let t0 = Date(timeIntervalSince1970: 1000)
-        func part(_ isi: String, _ st: AgentState, _ at: Double, turn: Double?) -> SiliconProvider.Part {
+        let si = SiliconProvider.Connected(id: "si:x", firstSeen: t0)
+        func part(_ isi: String, _ st: AgentState, _ at: Double) -> SiliconProvider.Part {
             SiliconProvider.Part(isi: isi, state: st, updatedAt: t0.addingTimeInterval(at),
-                                 turnStartedAt: turn.map { t0.addingTimeInterval($0) }, model: nil, events: [], questions: [])
+                                 model: nil, events: [], questions: [])
         }
-        let g = p.group(si, parts: [part("a", .idle, 50, turn: 40), part("b", .error, 10, turn: 5), part("a", .finished, 20, turn: 15)],
+        let g = p.group(si, parts: [part("a", .idle, 50), part("b", .error, 10), part("a", .finished, 20)],
                         account: nil, pid: 1, maxEvents: 10)
-        #expect(g?.state == .error)
-        #expect(g?.updatedAt == t0.addingTimeInterval(50))
-        #expect(g?.startedAt == t0.addingTimeInterval(5))
-        // One member per ISI, at its most urgent state.
-        #expect(g?.identity?.members == [.init(name: "b", state: .error), .init(name: "a", state: .finished)])
+        #expect(g.state == .connected)
+        #expect(g.updatedAt == t0.addingTimeInterval(50))
+        #expect(g.startedAt == nil)
+        #expect(g.identity?.members == [.init(name: "b", state: .error), .init(name: "a", state: .finished)])
+    }
+
+    private func replyToList(_ f: Fixture, _ list: String) {
+        f.world.http.withLock { $0 = { _, _ in LocalHTTPResponse(status: 200, body: Data(list.utf8)) } }
+    }
+
+    @Test func onlyConnectedIdentitiesCountEvenWithoutAnyISIs() async {
+        let f = world()
+        defer { withExtendedLifetime(f) {} }
+        replyToList(f, #"""
+        [{"id":"si:demo","state":"restoring","home":"\#(f.home.abs("si-home"))"},
+         {"id":"si:waiting","state":"waiting"},
+         {"id":"si:none"}, {"state":"connected"},
+         {"id":"si:quiet","state":"connected","home":"\#(f.home.abs("empty"))"},
+         {"id":"si:quiet","state":"connected"},
+         {"id":"si:here","state":"connected"}]
+        """#)
+        let rows = await f.p.scan(scanContext([]))
+        #expect(rows.map(\.nativeID).sorted() == ["si:here", "si:quiet"])
+        #expect(rows.allSatisfy { $0.state == .connected && $0.startedAt == nil && $0.identity?.members.isEmpty == true })
+        #expect(rows.allSatisfy { $0.recentEvents.isEmpty && $0.pendingQuestions.isEmpty })
+        #expect(!f.world.index.isClaimed("native-claude-aaa"))
+        let later = await f.p.scan(scanContext([], now: MoreFixtures.now.addingTimeInterval(3600)))
+        #expect(later == rows)
+    }
+
+    @Test func connectionAloneQualifiesForBothTriggers() async {
+        let f = world()
+        defer { withExtendedLifetime(f) {} }
+        let list = #"[{"id":"si:quiet","state":"connected"}]"#
+        replyToList(f, list)
+        let hub = AgentHub(providers: [f.p])
+        let snapshot = await hub.refresh()
+        let count = snapshot.counts.running
+        #expect(count == 1 && snapshot.counts.connected == 1 && snapshot.counts.working == 0)
+        #expect(snapshot.pendingQuestions.isEmpty)
+        var idle = ModeEngine()
+        #expect(idle.update(now: 0, angle: 110, agentsRunning: count, idleSeconds: 0).isEmpty)
+        #expect(idle.update(now: 179, angle: 110, agentsRunning: count, idleSeconds: 179).isEmpty)
+        #expect(idle.update(now: 180, angle: 110, agentsRunning: count, idleSeconds: 180) == [.countdownStarted(duration: 5)])
+        var interrupted = idle
+        idle.update(now: 185, angle: 110, agentsRunning: count, idleSeconds: 185)
+        #expect(idle.phase.active?.trigger == .inactivity)
+
+        var tilt = Rig { $0.requireAgentsRunning = true }
+        tilt.agents = count
+        tilt.hold(110, for: 2)
+        tilt.move(from: 110, to: 60, over: 1)
+        tilt.hold(60, for: 6)
+        #expect(tilt.engine.phase.isActive)
+
+        var ledger = ModeAgentLedger(enteredAt: snapshot.takenAt)
+        ledger.ingest(snapshot.sessions)
+        #expect(ledger.visible == snapshot.sessions)
+        replyToList(f, "[]")
+        let gone = await hub.refresh()
+        #expect(gone.counts.running == 0)
+        ledger.ingest(gone.sessions)
+        #expect(ledger.visible.isEmpty)
+        #expect(interrupted.update(now: 181, angle: 110, agentsRunning: gone.counts.running, idleSeconds: 181)
+                == [.countdownCancelled(.agentsStopped)])
+
+        replyToList(f, list)
+        let back = await hub.refresh()
+        #expect(back.counts.connected == 1)
+        #expect(back.sessions.first?.updatedAt == back.takenAt)
+        await hub.setDisabled(["silicon"])
+        #expect(await hub.refresh().sessions.isEmpty)
+    }
+
+    @Test func losingConnectionDropsQuestionsAndNativeClaimsImmediately() async throws {
+        let f = world()
+        defer { withExtendedLifetime(f) {} }
+        let live = try #require(await f.p.scan(scanContext([])).first)
+        #expect(live.state == .connected && live.pendingQuestions.count == 1)
+        #expect(f.world.index.isClaimed("native-claude-aaa"))
+        f.world.alive.withLock { $0.remove(946) }
+        #expect(await f.p.scan(scanContext([])).isEmpty)
+        #expect(!f.world.index.isClaimed("native-claude-aaa"))
+        f.world.alive.withLock { $0.insert(946) }
+        #expect(await f.p.scan(scanContext([])).count == 1)
+        f.world.http.withLock { $0 = { _, _ in nil } }
+        #expect(await f.p.scan(scanContext([])).isEmpty)
+        #expect(!f.world.index.isClaimed("native-claude-aaa"))
     }
 }

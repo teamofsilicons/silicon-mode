@@ -118,7 +118,8 @@ struct SettingsView: View {
         }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
-                modeStatus
+                modeStatus(size: 12)
+                    .padding(.horizontal, 6)
             }
             .sharedBackgroundVisibility(.hidden)
             ToolbarItem(placement: .primaryAction) {
@@ -161,20 +162,22 @@ struct SettingsView: View {
         .background(SettingsTint.windowBG)
     }
 
-    /// "● Ready", "● Re-arming 42 s"… next to the toolbar's action.
-    private var modeStatus: some View {
+    /// Anchor the dot to the text line so it can't move independently during toolbar layout.
+    private func modeStatus(size: CGFloat) -> some View {
         let status = SettingsModeStatus(model)
-        return HStack(spacing: 6) {
-            SettingsStatusDot(color: status.color, pulsing: status.live)
-            Text(status.title)
-                .alloText(12, .medium)
-                .foregroundStyle(Theme.textMuted)
-                .contentTransition(.opacity)
-        }
-        .padding(.horizontal, 6)
-        .animation(Theme.Motion.moderate, value: status.title)
-        .accessibilityElement(children: .combine)
-        .accessibilityLabel("Silicon Mode: \(status.title)")
+        let diameter: CGFloat = 7
+        return Text(status.title)
+            .alloText(size, .medium)
+            .foregroundStyle(Theme.textMuted)
+            .padding(.leading, diameter + 6)
+            .overlay(alignment: .leading) {
+                Circle().fill(status.color)
+                    .frame(width: diameter, height: diameter)
+                    .accessibilityHidden(true)
+            }
+            .fixedSize()
+            .transaction { $0.animation = nil }
+            .accessibilityLabel("Silicon Mode: \(status.title)")
     }
 
     @ViewBuilder private var modeAction: some View {
@@ -214,18 +217,13 @@ struct SettingsView: View {
     }
 
     private var sidebar: some View {
-        let status = SettingsModeStatus(model)
-        return VStack(alignment: .leading, spacing: 2) {
+        VStack(alignment: .leading, spacing: 2) {
             Spacer().frame(height: 40)
             HStack(spacing: 10) {
                 SettingsAppMark(size: 32)
                 VStack(alignment: .leading, spacing: 2) {
                     Text("Silicon Mode").alloText(14, .semibold).foregroundStyle(Theme.foreground)
-                    HStack(spacing: 5) {
-                        SettingsStatusDot(color: status.color, pulsing: status.live)
-                        Text(status.title).alloText(11, .medium).foregroundStyle(Theme.textMuted)
-                            .contentTransition(.opacity)
-                    }
+                    modeStatus(size: 11)
                 }
             }
             .padding(.horizontal, 8)
@@ -278,8 +276,8 @@ struct SettingsView: View {
         case .unlock where !SettingsPinStatus.shared.isSet:
             Circle().fill(Theme.warning).frame(width: 6, height: 6)
                 .help("No PIN yet")
-        case .agents where model.counts.needsYou > 0:
-            Text("\(model.counts.needsYou)")
+        case .agents where model.agentsNeedingAttention > 0:
+            Text("\(model.agentsNeedingAttention)")
                 .alloText(10, .semibold).monospacedDigit()
                 .foregroundStyle(.white)
                 .padding(.horizontal, 5).frame(height: 16)

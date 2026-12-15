@@ -46,5 +46,5 @@ export function provider(id: string): ProviderInfo {
 
 /** The providers the landing page lists, in order. */
 export const SUPPORTED: ProviderInfo[] = [
-  "claude_code", "codex", "antigravity_cli", "opencode", "pi", "grok", "antigravity", "cursor", "hermes", "openclaw", "silicon",
+  "claude_code", "codex", "antigravity", "cursor", "opencode", "pi", "grok", "hermes", "openclaw", "silicon",
 ].map((id) => BY_ID.get(id)!);

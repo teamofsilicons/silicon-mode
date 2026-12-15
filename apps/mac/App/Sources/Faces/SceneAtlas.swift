@@ -21,8 +21,12 @@ struct SceneLabel: Equatable {
             let events = kind == .desk && details ? s.recentEvents.suffix(4).map {
                 EventText.clip($0.text.replacingOccurrences(of: "\n", with: " "), max: 42)
             } : []
-            return Self(provider: s.provider, identity: s.identity, name: name + ordinal,
-                        title: kind == .desk || kind == .bounce || kind == .nightShift ? FaceA.title(s, max: 32) : "",
+            let title: String = switch kind {
+            case .desk: s.identity?.handle ?? FaceA.title(s, max: 32)
+            case .bounce, .nightShift: FaceA.title(s, max: 32)
+            default: ""
+            }
+            return Self(provider: s.provider, identity: s.identity, name: name + ordinal, title: title,
                         state: kind == .desk ? s.state.label : "", events: events)
         }
     }

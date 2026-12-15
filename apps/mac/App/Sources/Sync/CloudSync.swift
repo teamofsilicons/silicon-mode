@@ -731,7 +731,12 @@ final class CloudSync {
         // Sessions that vanished locally: end them.
         for (uuid, live) in l.live where current[uuid] == nil {
             var row = live.row
-            if row.state == "working" || row.state == "waiting" { row.state = "finished" }
+            if row.provider == "silicon" {
+                row.state = "idle"
+                row.meta.removeValue(forKey: "presence")
+            } else if row.state == "working" || row.state == "waiting" {
+                row.state = "finished"
+            }
             row.waitingReason = nil
             row.endedAt = SyncTime.iso(now)
             b.sessions.append(row)

@@ -215,7 +215,8 @@ enum SyncMapper {
         case .needsYou: "waiting"
         case .working: "working"
         case .finished: "finished"
-        case .idle: "idle"
+        // The existing Cell accepts idle for a live session without a turn.
+        case .connected, .idle: "idle"
         case .error: "failed"
         }
     }
@@ -233,6 +234,8 @@ enum SyncMapper {
     /// could carry a path (Aider, Kiro build theirs from the cwd) go as a hash (`SyncIDs.providerSessionID`).
     static func sessionRow(_ s: AgentSession, deviceID: String) -> WireSession {
         let provider = SyncIDs.wireProvider(s.provider)
+        var meta = ["provider_name": String(ProviderCatalog.info(for: s.provider).name.prefix(60))]
+        if s.state == .connected { meta["presence"] = "connected" }
         return WireSession(
             id: SyncIDs.session(deviceID: deviceID, provider: provider, nativeID: s.nativeID),
             provider: provider,
@@ -245,7 +248,7 @@ enum SyncMapper {
             startedAt: s.startedAt.map(SyncTime.iso),
             lastEventAt: SyncTime.iso(s.updatedAt),
             endedAt: nil,
-            meta: ["provider_name": String(ProviderCatalog.info(for: s.provider).name.prefix(60))]
+            meta: meta
         )
     }
 

@@ -383,7 +383,7 @@ struct SiliconModeAngleReadout: View {
         .frame(height: Self.height)
         .chromeGlass(in: Capsule(), hovering: false)
         .animation(.easeInOut(duration: 0.2), value: degrees)
-        .help(alarm.map { "Lid angle. Closing the lid below \($0)° while agents run sounds the alarm." } ?? "Lid angle")
+        .help(alarm.map { "Lid angle. Closing the lid below \($0)° with active agents sounds the alarm." } ?? "Lid angle")
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(degrees.map { d in
             "Lid angle \(d) degrees" + (alarm.map { ", alarm below \($0) degrees" } ?? "")

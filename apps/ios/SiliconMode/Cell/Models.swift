@@ -121,7 +121,7 @@ struct DeviceStatus: Codable, Equatable, Sendable {
 }
 
 enum AgentPhase: Int, Comparable, Sendable {
-    case needsYou = 0, working, error, finished, idle
+    case needsYou = 0, working, connected, error, finished, idle
 
     static func < (a: AgentPhase, b: AgentPhase) -> Bool { a.rawValue < b.rawValue }
 
@@ -129,6 +129,7 @@ enum AgentPhase: Int, Comparable, Sendable {
         switch self {
         case .needsYou: "Needs you"
         case .working: "Working"
+        case .connected: "Connected"
         case .finished: "Finished"
         case .idle: "Idle"
         case .error: "Failed"
@@ -152,8 +153,16 @@ struct AgentSessionRow: Codable, Identifiable, Equatable, Sendable {
     var endedAt: Date?
     var updatedAt: Date?
 
+    struct Metadata: Codable, Equatable, Sendable {
+        var presence: String?
+    }
+
+    var meta: Metadata?
+    var isDisconnectedSilicon: Bool { provider == "silicon" && endedAt != nil }
+
     var phase: AgentPhase {
-        switch state {
+        if provider == "silicon", endedAt == nil, meta?.presence == "connected" { return .connected }
+        return switch state {
         case "waiting": .needsYou
         case "starting", "working": .working
         case "finished": .finished

@@ -14,8 +14,8 @@ export function SiteHeader({ links = true }: { links?: boolean }) {
         </Link>
         {links && (
           <nav className={styles.nav} aria-label="Sections">
-            <a href="/#how">How it works</a>
             <a href="/#faces">Faces</a>
+            <a href="/#how">How it works</a>
             <a href="/#agents">Agents</a>
             <a href="/#anywhere">Phone &amp; web</a>
           </nav>

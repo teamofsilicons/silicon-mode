@@ -118,7 +118,7 @@ struct SessionDetailSheet: View {
                         if let p = live.project { row("Project", p) }
                         if let m = live.model { row("Model", m) }
                         if let c = live.cwd { row("Folder", c, mono: true) }
-                        if let s = live.startedAt { row("Started", "\(Fmt.clock(s)) · \(Fmt.duration(Date().timeIntervalSince(s))) ago") }
+                        if live.phase != .connected, let s = live.startedAt { row("Started", "\(Fmt.clock(s)) · \(Fmt.duration(Date().timeIntervalSince(s))) ago") }
                         if let l = live.lastEventAt { row("Last event", Fmt.agoPhrase(l)) }
                         if let w = live.waitingReason { row("Waiting for", w.capitalized) }
                     }

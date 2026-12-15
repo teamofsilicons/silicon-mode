@@ -294,7 +294,7 @@ struct AgentRow: View {
     private func subtitle(now: Date) -> String {
         var parts = [Providers.info(session.provider).name]
         if let p = session.project, !p.isEmpty, p != session.displayTitle { parts.append(p) }
-        parts.append(Fmt.ago(session.lastEventAt, now: now))
+        if session.phase != .connected { parts.append(Fmt.ago(session.lastEventAt, now: now)) }
         return parts.joined(separator: " · ")
     }
 }

@@ -28,7 +28,7 @@ export function demoDevices(now: number): DeviceWithStatus[] {
       timezone: "Asia/Kolkata", created_at: iso(now - 40 * 86400e3), last_seen_at: iso(now - 4e3), revoked_at: null,
       device_status: {
         device_id: DEMO_MAC, mode: "active", mode_since: iso(now - (52 * 60 + 18) * 1000), lid_angle: 61.5, silicon_angle: 62,
-        caffeinated: true, face: "orbit", agents_working: 2, agents_waiting: 1, agents_finished: 1, questions_pending: 2,
+        caffeinated: true, face: "bounce", agents_working: 2, agents_waiting: 1, agents_finished: 1, questions_pending: 2,
         online: true, updated_at: iso(now - 4e3),
       },
     },
@@ -37,7 +37,7 @@ export function demoDevices(now: number): DeviceWithStatus[] {
       timezone: "Asia/Kolkata", created_at: iso(now - 12 * 86400e3), last_seen_at: iso(now - 5 * 3600e3), revoked_at: null,
       device_status: {
         device_id: DEMO_AIR, mode: "off", mode_since: iso(now - 5 * 3600e3), lid_angle: 112, silicon_angle: null,
-        caffeinated: false, face: "clock", agents_working: 0, agents_waiting: 0, agents_finished: 3, questions_pending: 0,
+        caffeinated: false, face: "orbit", agents_working: 0, agents_waiting: 0, agents_finished: 3, questions_pending: 0,
         online: false, updated_at: iso(now - 5 * 3600e3),
       },
     },

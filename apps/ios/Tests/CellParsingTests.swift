@@ -4,6 +4,17 @@ import Testing
 
 @Suite("Cell parsing")
 struct CellParsingTests {
+    @Test func siliconPresenceIsIndependentOfTurns() throws {
+        let json = #"{"id":"a","device_id":"m","provider":"silicon","state":"idle","meta":{"presence":"connected","provider_name":"Silicons"}}"#
+        var row = try CellJSON.decoder.decode(AgentSessionRow.self, from: Data(json.utf8))
+        #expect(row.phase == .connected)
+        row.endedAt = Date()
+        #expect(row.isDisconnectedSilicon && row.phase != .connected)
+        row.endedAt = nil
+        row.meta = nil
+        #expect(row.phase == .idle)
+    }
+
     @Test func timestampsWithMicrosecondsAndOffsets() throws {
         let a = try #require(CellJSON.parseTimestamp("2026-11-26T04:48:03.770055+00:00"))
         #expect(abs(a.timeIntervalSince1970 - 1795668483.770055) < 0.0005)

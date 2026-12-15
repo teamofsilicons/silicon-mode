@@ -16,16 +16,20 @@ const allo = localFont({
 });
 
 const description =
-  "Close your MacBook halfway and Silicon Mode keeps it awake, shows your running agents as a living face, and lets you answer them from anywhere.";
+  "A screensaver for AI agents. Keep your Mac awake, see live sessions across six animated faces, and answer questions from your phone.";
+const preview = {
+  url: "/silicon-mode.png", width: 1200, height: 630,
+  alt: "The Bounce face with Claude Code, Codex, Antigravity, and Silicon glowing around a green CRT clock.",
+};
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
-  title: { default: "Silicon Mode — for when your agents are working", template: "%s · Silicon Mode" },
+  title: { default: "Silicon Mode — A screensaver for your AI agents", template: "%s · Silicon Mode" },
   description,
   applicationName: "Silicon Mode",
   icons: { icon: [{ url: "/icon.svg", type: "image/svg+xml" }] },
-  openGraph: { title: "Silicon Mode", description, url: SITE_URL, siteName: "Silicon Mode", type: "website" },
-  twitter: { card: "summary", title: "Silicon Mode", description },
+  openGraph: { title: "Silicon Mode", description, url: SITE_URL, siteName: "Silicon Mode", type: "website", images: [preview] },
+  twitter: { card: "summary_large_image", title: "Silicon Mode", description, images: [preview] },
   robots: { index: true, follow: true },
 };
 

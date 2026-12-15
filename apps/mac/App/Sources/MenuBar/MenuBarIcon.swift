@@ -167,7 +167,7 @@ struct MenuBarGlyph: Equatable, Sendable {
 
     @MainActor
     static func needsYouCount(_ model: AppModel) -> Int {
-        max(model.counts.needsYou, model.pendingQuestions.count)
+        model.agentsNeedingAttention
     }
 }
 
@@ -306,6 +306,7 @@ final class MenuBarIconDriver {
         }
         if needs > 0 { parts.append(needs == 1 ? "1 agent needs you" : "\(needs) agents need you") }
         else if model.counts.working > 0 { parts.append("\(model.counts.working) working") }
+        if model.counts.connected > 0 { parts.append("\(model.counts.connected) connected") }
         let tip = parts.joined(separator: " · ")
         guard tip != lastTooltip else { return }
         lastTooltip = tip

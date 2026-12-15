@@ -143,11 +143,11 @@ enum HUDSample {
         return [silicon(now: now), all[0], all[1]]
     }
 
-    static func silicon(now: Date = Date(), state: AgentState = .working) -> AgentSession {
+    static func silicon(now: Date = Date()) -> AgentSession {
         let identity = AgentIdentity(kind: AgentIdentity.siliconKind, handle: "si:demo_scout", displayName: "Scout",
                                      members: [.init(name: "digest", state: .working), .init(name: "tidy", state: .finished)])
-        return AgentSession(provider: "silicon", nativeID: "si:demo_scout", title: "Scout", state: state,
-                            startedAt: now.addingTimeInterval(-540), updatedAt: now.addingTimeInterval(-6),
+        return AgentSession(provider: "silicon", nativeID: "si:demo_scout", title: "Scout", state: .connected,
+                            updatedAt: now.addingTimeInterval(-6),
                             recentEvents: [
                                 AgentEvent(id: "si1", at: now.addingTimeInterval(-500), kind: .user, text: "Summarise this week's support tickets"),
                                 AgentEvent(id: "si2", at: now.addingTimeInterval(-420), kind: .tool, text: "Read tickets/2026-11-*.json (212 files)"),
@@ -174,7 +174,7 @@ enum HUDSample {
         s1.recentEvents = lines.enumerated().map { i, l in
             AgentEvent(id: "log\(i)", at: now.addingTimeInterval(-Double(lines.count - i) * 37), kind: l.1, text: l.0)
         }
-        return [s1, all[1], silicon(now: now, state: .finished)]
+        return [s1, all[1], silicon(now: now)]
     }
 
     static func sessions(now: Date = Date()) -> [AgentSession] {

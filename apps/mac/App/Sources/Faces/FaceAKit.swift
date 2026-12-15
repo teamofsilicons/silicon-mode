@@ -128,6 +128,7 @@ enum FaceA {
     static func stateRGB(_ s: AgentState) -> RGB {
         switch s {
         case .needsYou: amber
+        case .connected: lavender
         case .working: accent
         case .finished: green
         case .idle: grey
@@ -157,11 +158,9 @@ enum FaceA {
         }.prefix(max))
     }
 
-    /// Where an agent works, for subtitles: its project, or the ISIs a Silicon is running.
+    /// Show a stable subtitle across ISI turns.
     static func whereabouts(_ s: AgentSession) -> String? {
-        if let p = s.projectName { return p }
-        if let id = s.identity, id.isSilicon, !id.members.isEmpty { return id.members.map(\.name).joined(separator: ", ") }
-        return nil
+        s.identity?.handle ?? s.projectName
     }
 
     /// Short human title for a session.
@@ -176,6 +175,7 @@ enum FaceA {
         var parts: [(Int, String, AgentState)] = []
         if c.needsYou > 0 { parts.append((c.needsYou, c.needsYou == 1 ? "needs you" : "need you", .needsYou)) }
         if c.working > 0 { parts.append((c.working, c.working == 1 ? "agent working" : "agents working", .working)) }
+        if c.connected > 0 { parts.append((c.connected, c.connected == 1 ? "Silicon connected" : "Silicons connected", .connected)) }
         if c.error > 0 { parts.append((c.error, c.error == 1 ? "error" : "errors", .error)) }
         if c.finished > 0 { parts.append((c.finished, "finished", .finished)) }
         if parts.isEmpty && c.idle > 0 { parts.append((c.idle, "idle", .idle)) }
@@ -256,12 +256,12 @@ enum FaceASamples {
         let owl = AgentIdentity(kind: AgentIdentity.siliconKind, handle: "si:night_owl",
                                 members: [.init(name: "inbox", state: .needsYou)])
         return [
-            AgentSession(provider: AgentIdentity.siliconKind, nativeID: "si:demo_scout", title: "Scout", state: .working,
-                         startedAt: now.addingTimeInterval(-700), updatedAt: now,
+            AgentSession(provider: AgentIdentity.siliconKind, nativeID: "si:demo_scout", title: "Scout", state: .connected,
+                         updatedAt: now,
                          recentEvents: [ev("Read notes/weekly.md", .tool, 30, "scout"), ev("Drafted the weekly digest", .assistant, 8, "scout")],
                          identity: scout),
-            AgentSession(provider: AgentIdentity.siliconKind, nativeID: "si:night_owl", title: "Night Owl", state: .needsYou,
-                         startedAt: now.addingTimeInterval(-1500), updatedAt: now.addingTimeInterval(-40),
+            AgentSession(provider: AgentIdentity.siliconKind, nativeID: "si:night_owl", title: "Night Owl", state: .connected,
+                         updatedAt: now.addingTimeInterval(-40),
                          recentEvents: [ev("Wants to send the reply", .permission, 40, "owl")],
                          pendingQuestions: [AgentQuestion(id: "demo-owl-q", sessionID: "silicon:si:night_owl", provider: AgentIdentity.siliconKind,
                                                           kind: .permission, title: "Send email", detail: "Reply to the design thread",

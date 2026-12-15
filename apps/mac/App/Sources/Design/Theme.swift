@@ -74,6 +74,7 @@ enum Theme {
     static func stateColor(_ s: AgentState, night: Bool = true) -> Color {
         switch s {
         case .needsYou: night ? Night.warning : warning
+        case .connected: night ? Night.lavender : siliconInkFrom
         case .working: night ? Night.accent : accent
         case .finished: night ? Night.success : success
         case .idle: night ? Night.muted : textMuted

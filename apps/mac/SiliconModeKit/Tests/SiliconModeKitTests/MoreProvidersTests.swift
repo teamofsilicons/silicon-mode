@@ -241,7 +241,7 @@ import Foundation
         #expect(s.id == "silicon:si:demo")
         #expect(s.title == "Demo")
         #expect(s.cwd == nil)
-        #expect(s.state == .needsYou)
+        #expect(s.state == .connected)
         #expect(s.model == "demo-sonnet")
         #expect(s.identity?.handle == "si:demo")
         #expect(s.identity?.members == [.init(name: "scout", state: .needsYou)])

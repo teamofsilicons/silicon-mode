@@ -4,7 +4,7 @@ export type FaceId = "bounce" | "orbit" | "chomp" | "clock" | "desk";
 export interface FaceAgent {
   color: string;
   mono: string;
-  state: "working" | "waiting" | "finished" | "idle";
+  state: "connected" | "working" | "waiting" | "finished" | "idle";
 }
 
 export interface FaceScene {
@@ -101,7 +101,7 @@ function orbit(ctx: CanvasRenderingContext2D, w: number, h: number, t: number, s
   const scale = Math.min(w, h * 1.6) / 420;
   const cx = w / 2;
   const cy = h * 0.5;
-  const busy = s.agents.filter((a) => a.state === "working").length;
+  const busy = s.agents.filter((a) => a.state === "working" || a.state === "connected").length;
   glow(ctx, cx, cy, Math.min(w, h) * 0.75, 1);
   const pulse = 1 + Math.sin(t * 1.6) * 0.05;
   const core = 18 * scale * pulse;
@@ -251,7 +251,7 @@ function clockFace(ctx: CanvasRenderingContext2D, w: number, h: number, t: numbe
   const base = h * 0.76;
   const agents = s.agents.length ? s.agents : [{ color: LAV, mono: "", state: "working" as const }];
   agents.forEach((a, i) => {
-    const amp = (a.state === "working" ? 10 : a.state === "waiting" ? 6 : 2) * scale;
+    const amp = (a.state === "working" ? 10 : a.state === "connected" || a.state === "waiting" ? 6 : 2) * scale;
     ctx.strokeStyle = a.state === "finished" ? "rgba(255,255,255,0.12)" : hexA(a.color, 0.75);
     ctx.lineWidth = 1.6 * scale;
     ctx.beginPath();
