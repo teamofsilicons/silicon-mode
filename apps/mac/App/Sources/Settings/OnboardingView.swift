@@ -3,11 +3,11 @@ import AppKit
 import SiliconModeKit
 
 enum OnboardingStep: Int, CaseIterable, Identifiable {
-    case welcome, howItWorks, pin, touchID, agents, face, account, done
+    case welcome, howItWorks, pin, recovery, touchID, agents, face, account, done
     var id: Int { rawValue }
 }
 
-/// First-run setup: welcome → how it works (live lid gauge) → PIN → Touch ID → agents → face →
+/// First-run setup: welcome → how it works (live lid gauge) → PIN → recovery → Touch ID → agents → face →
 /// account → done. Hosted in its own window by `OnboardingPresenter`.
 struct OnboardingView: View {
     @Environment(AppModel.self) private var model
@@ -17,6 +17,7 @@ struct OnboardingView: View {
     @State private var furthest: Int
     @State private var pinSet: Bool
     @State private var pinFlow: SettingsPinFlow?
+    @State private var recoveryFlow: SettingsPinFlow?
     @State private var firstRun: Bool
     @State private var hooks = SettingsHooks()
     private let hosted: Bool
@@ -27,7 +28,7 @@ struct OnboardingView: View {
     init(step: OnboardingStep = .welcome, hosted: Bool = false) {
         _step = State(initialValue: step)
         _furthest = State(initialValue: step.rawValue)
-        let set = SettingsRender.previewPinSet ?? AppModel.shared.pinVault.isSet
+        let set = SettingsRender.previewPinSet ?? AppModel.shared.pinVault.mayBeSet
         _pinSet = State(initialValue: set)
         _firstRun = State(initialValue: !set)
         self.hosted = hosted
@@ -53,7 +54,11 @@ struct OnboardingView: View {
             guard !hosted, !SettingsRender.isSnapshot else { return }
             OnboardingPresenter.adoptForeign(w)
         })
-        .onAppear { hooks.refresh() }
+        .onAppear {
+            hooks.refresh()
+            if step == .recovery { prepareRecovery() }
+        }
+        .onDisappear { pinFlow?.cancel(); recoveryFlow?.cancel() }
     }
 
     // MARK: Chrome
@@ -91,8 +96,8 @@ struct OnboardingView: View {
                     .transition(.opacity)
                     .id(hint)
             }
-            SettingsGlassButton(title: continueTitle, systemImage: nil, prominent: true) { next() }
-                .keyboardShortcut(.defaultAction)
+            SettingsGlassButton(title: continueTitle, systemImage: nil, prominent: step != .recovery || recoveryFlow?.stage == .done) { next() }
+                .keyboardShortcut(step == .recovery && recoveryFlow?.stage != .done ? nil : .defaultAction)
                 .disabled(!canContinue)
                 .opacity(canContinue ? 1 : 0.45)
         }
@@ -105,6 +110,7 @@ struct OnboardingView: View {
     private var continueTitle: String {
         switch step {
         case .welcome: "Get started"
+        case .recovery: recoveryFlow?.stage == .done ? "Continue" : "Skip for now"
         case .account: (SettingsRender.previewSignedIn ?? model.account.isSignedIn) ? "Continue" : "Skip for now"
         case .face: "Use \(FaceRegistry.face(model.settings.faceID).name)"
         case .done: "Start using Silicon Mode"
@@ -121,7 +127,8 @@ struct OnboardingView: View {
     }
 
     private var canContinue: Bool {
-        step != .pin || pinSet
+        if step == .recovery { return recoveryFlow?.busy != true }
+        return step != .pin || (pinSet && pinFlow?.busy != true)
     }
 
     // MARK: Navigation
@@ -137,7 +144,10 @@ struct OnboardingView: View {
     }
 
     private func go(to s: OnboardingStep) {
-        guard s != step else { return }
+        guard s != step, pinFlow?.busy != true, recoveryFlow?.busy != true else { return }
+        if s == .recovery { prepareRecovery() }
+        if step == .pin { pinFlow?.cancel(); pinFlow = nil }
+        if step == .recovery { recoveryFlow?.cancel(); recoveryFlow = nil }
         forward = s.rawValue > step.rawValue
         // Let the outgoing page pick up the new direction before it's removed.
         DispatchQueue.main.async {
@@ -147,6 +157,12 @@ struct OnboardingView: View {
             }
             if model.settings.uiSoundsEnabled { model.sounds.play(.keypress) }
         }
+    }
+
+    private func prepareRecovery() {
+        let f = SettingsPinFlow(vault: model.pinVault, requireCurrent: true, authorization: pinFlow?.authorization)
+        if SettingsRender.isSnapshot { f.preview(stage: .new, digits: "") }
+        recoveryFlow = f
     }
 
     private func finish() {
@@ -162,8 +178,20 @@ struct OnboardingView: View {
         case .welcome: OnboardingWelcomeStep()
         case .howItWorks: OnboardingHowStep()
         case .pin: OnboardingPinStep(pinSet: $pinSet, flow: $pinFlow, onSaved: {
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) { if step == .pin { go(to: .touchID) } }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.1) { if step == .pin, pinFlow?.stage == .done { go(to: .recovery) } }
         })
+        case .recovery:
+            if let f = recoveryFlow {
+                VStack(spacing: 16) {
+                    if f.stage != .current {
+                        OnboardingGlyph(symbol: "key.fill")
+                        OnboardingTitle(text: "A way back in", size: 28)
+                    }
+                    PinEditor(flow: f, purpose: .recovery,
+                              hasRecovery: SettingsPinStatus.shared.hasRecovery, touchAvailable: SettingsBiometrics.available)
+                }
+                .frame(maxWidth: 480)
+            }
         case .touchID: OnboardingTouchIDStep(firstRun: firstRun)
         case .agents: OnboardingAgentsStep(hooks: hooks)
         case .face: OnboardingFaceStep()

@@ -1,8 +1,7 @@
 import SwiftUI
 import SiliconModeKit
 
-// Shared building blocks for the Chomp and Desk faces: time sources, deterministic noise,
-// event classification, and the character palettes both mascots are painted with.
+// Timing, drawing and character palettes for the legacy Chomp face.
 
 // MARK: - Time
 

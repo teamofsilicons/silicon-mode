@@ -33,7 +33,7 @@ enum FaceSnapshotsB {
         })
 
         // Desk
-        let desk = DeskFace.descriptor
+        let desk = SceneKind.desk.descriptor
         for t in [1.0, 4.0] {
             out.append(item("desk-sample-t\(fmt(t))", time: t) { face(desk, FaceBSamples.sample) })
         }
@@ -47,12 +47,12 @@ enum FaceSnapshotsB {
         out.append(item("desk-busy-t9", time: 9) { face(desk, FaceBSamples.busy) })
         out.append(item("desk-crowd-t9", time: 9) { face(desk, FaceBSamples.crowd) })
         out.append(item("desk-dusk-t5", time: 5) {
-            face(desk, FaceBSamples.sample, options: ["room": .string("dusk"), "mascot": .string("peach")])
+            face(desk, FaceBSamples.sample, options: ["room": .string("dusk")])
         })
         out.append(item("desk-studio-noon", time: 12 * 3600 + 9) {
-            face(desk, [FaceBSamples.working(0), FaceBSamples.working(3)], options: ["room": .string("studio"), "mascot": .string("blue")])
+            face(desk, [FaceBSamples.working(0), FaceBSamples.working(3)], options: ["room": .string("studio")])
         })
-        out.append(item("desk-dawn", time: 6.4 * 3600) { face(desk, [FaceBSamples.working(1)], options: ["mascot": .string("mint")]) })
+        out.append(item("desk-dawn", time: 6.4 * 3600) { face(desk, [FaceBSamples.working(1)]) })
         out.append(item("desk-golden", time: 18.2 * 3600) { face(desk, [FaceBSamples.working(2)], options: ["room": .string("dusk")]) })
         out.append(item("desk-notext-t9", time: 9) {
             face(desk, [FaceBSamples.working(0), FaceBSamples.working(1)], options: ["monitorText": .bool(false)], clock: false)
@@ -112,9 +112,15 @@ enum FaceBSamples {
             ("pi", "Draft the launch post", "/Users/you/writing", [
                 ("Read notes/launch.md", .tool), ("Wrote drafts/launch-v2.md", .tool), ("Tightened the intro", .assistant),
             ]),
-            ("opencode", "Migrate settings to v2", "/Users/you/code/api", [
+            ("antigravity-cli", "Migrate settings to v2", "/Users/you/code/api", [
                 ("Read config/settings.ts", .tool), ("Ran: pnpm typecheck", .tool), ("Edited config/settings.ts", .tool),
                 ("Ran: pnpm test settings", .tool),
+            ]),
+            ("cursor", "Refine search results", "/Users/you/code/search", [
+                ("Read Views/Results.swift", .tool), ("Tested keyboard focus", .tool),
+            ]),
+            ("opencode", "Prepare app icons", "/Users/you/code/brand", [
+                ("Checked export sizes", .tool), ("Rendered icon previews", .tool),
             ]),
         ]
         let s = specs[i % specs.count]

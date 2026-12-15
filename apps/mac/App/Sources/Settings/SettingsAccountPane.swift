@@ -6,49 +6,54 @@ import SiliconModeKit
 struct SettingsUnlockPane: View {
     @Environment(AppModel.self) private var model
     @State private var flow: SettingsPinFlow?
-    @State private var pinSet = SettingsPinStatus.shared.isSet
+    @State private var purpose: PinEditor.Purpose = .pin
     @State private var biometrics = SettingsBiometrics.available
+    private var status: SettingsPinStatus { .shared }
 
     var body: some View {
         @Bindable var model = model
         VStack(alignment: .leading, spacing: 16) {
-            SettingsSectionLabel(text: "PIN")
+            SettingsSectionLabel(text: "PIN and recovery")
             SettingsCard {
-                SettingsRow(icon: "circle.grid.3x3", title: "6-digit PIN",
-                            detail: pinSet
-                                ? "Once Silicon Mode locks, it's the only way out (besides Touch ID). Stored hashed in your Keychain."
-                                : "You haven't set a PIN yet. Without one, Silicon Mode can't lock.") {
-                    HStack(spacing: 10) {
-                        Text(pinSet ? "Set" : "Not set")
-                            .alloText(11, .semibold)
-                            .foregroundStyle(pinSet ? Theme.success : Theme.warning)
-                            .padding(.horizontal, 8).frame(height: 22)
-                            .background((pinSet ? Theme.success : Theme.warning).opacity(0.12), in: Capsule())
+                SettingsRow(icon: "circle.grid.3x3", title: "6-digit PIN", detail: pinDetail) {
+                    if flow == nil {
+                        Button(status.isSet ? "Change PIN…" : "Set PIN…") { start(.pin) }
+                            .settingsButton(status.isSet ? .secondary : .primary)
+                    }
+                }
+                if status.isSet {
+                    SettingsDivider(inset: 54)
+                    SettingsRow(icon: "key", title: "Recovery phrase",
+                                detail: status.hasRecovery
+                                    ? "Saved on this Mac. Choose “Forgot PIN?” to use it."
+                                    : "Answer a question with a private phrase in case you forget your PIN.") {
                         if flow == nil {
-                            Button(pinSet ? "Change PIN…" : "Set PIN…") { startFlow() }
-                                .settingsButton(pinSet ? .secondary : .primary)
+                            Button(status.hasRecovery ? "Edit phrase…" : "Set up…") { start(.recovery) }
+                                .settingsButton(.secondary)
                         }
                     }
                 }
                 if let flow {
                     SettingsDivider(inset: 0)
-                    pinEditor(flow)
-                        .transition(.opacity.combined(with: .move(edge: .top)))
+                    PinEditor(flow: flow, purpose: purpose, hasRecovery: status.hasRecovery,
+                              touchAvailable: biometrics, close: close)
+                        .padding(20)
+                        .transition(.opacity)
                 }
             }
-            .animation(Theme.Motion.slow, value: flow == nil)
+            .animation(Theme.Motion.moderate, value: flow == nil)
 
             SettingsSectionLabel(text: "Touch ID")
             SettingsCard {
                 SettingsRow(icon: "touchid", title: "Open the lock screen on Touch ID",
                             detail: biometrics
-                                ? "Off: the PIN keypad shows first, with a Touch ID key on it. On: the fingerprint sensor shows first, with no system pop-up."
+                                ? "You can always switch between Touch ID and the keypad on the lock screen."
                                 : SettingsBiometrics.unavailableReason) {
                     Toggle("Open the lock screen on Touch ID", isOn: $model.settings.touchIDFirst)
                         .settingsSwitch()
                         .disabled(!biometrics && !model.settings.touchIDFirst)
                 }
-                if biometrics {
+                if biometrics && flow == nil {
                     SettingsDivider(inset: 54)
                     SettingsTouchIDTry()
                         .padding(.horizontal, 14).padding(.vertical, 10)
@@ -56,66 +61,44 @@ struct SettingsUnlockPane: View {
                 }
             }
 
-            SettingsNote(icon: "lock.shield", text: "Silicon Mode never ends on its own once it locks. You turn it off, with your PIN or a touch.")
+            SettingsNote(icon: "lock.shield", text: "Your PIN and recovery phrase stay on this Mac. Only salted hashes are saved in your Keychain.")
                 .padding(.leading, 4)
         }
         .onAppear {
-            SettingsPinStatus.shared.refresh()
-            pinSet = SettingsPinStatus.shared.isSet
-            if SettingsRender.isSnapshot, SettingsSnapshots.unlockFlowOpen {
-                let f = SettingsPinFlow(vault: model.pinVault, requireCurrent: true)
-                f.preview(stage: .new, digits: "1234")
-                flow = f
+            status.refresh()
+            biometrics = SettingsBiometrics.available
+            if SettingsRender.isSnapshot, let preview = SettingsSnapshots.unlockFlowOpen {
+                start(preview)
+                flow?.preview(stage: .new, digits: preview == .pin ? "1234" : "")
             }
+        }
+        .onDisappear(perform: close)
+        .onChange(of: model.isActive) { _, active in if active { close() } }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in close() }
+        .onReceive(NotificationCenter.default.publisher(for: NSWindow.willCloseNotification)) { note in
+            if note.object as? NSWindow === MainWindowController.shared.window { close() }
         }
     }
 
-    private func startFlow() {
-        let f = SettingsPinFlow(vault: model.pinVault, requireCurrent: SettingsPinStatus.shared.isSet)
-        f.onSaved = {
-            pinSet = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1.6) { withAnimation(Theme.Motion.slow) { flow = nil } }
+    private var pinDetail: String {
+        guard status.isSet else { return "Set a PIN to protect Silicon Mode on this Mac." }
+        switch (biometrics, status.hasRecovery) {
+        case (true, true): return "Use your PIN, Touch ID or recovery phrase to change it."
+        case (true, false): return "Use your current PIN or Touch ID to change it."
+        case (false, true): return "Use your current PIN or recovery phrase to change it."
+        case (false, false): return "Enter your current PIN to choose a new one."
         }
-        withAnimation(Theme.Motion.slow) { flow = f }
     }
 
-    private func pinEditor(_ flow: SettingsPinFlow) -> some View {
-        HStack(alignment: .center, spacing: 24) {
-            VStack(alignment: .leading, spacing: 10) {
-                HStack(spacing: 6) {
-                    ForEach(0..<3, id: \.self) { i in
-                        Capsule()
-                            .fill(i <= flow.stepIndex ? Theme.foreground : SettingsTint.track)
-                            .frame(width: i == min(flow.stepIndex, 2) ? 18 : 6, height: 6)
-                            .opacity(i == 0 && !pinSet ? 0.0 : 1)
-                    }
-                }
-                .animation(Theme.Motion.moderate, value: flow.stepIndex)
-                Text(flow.title)
-                    .alloText(16, .semibold)
-                    .foregroundStyle(Theme.foreground)
-                    .contentTransition(.opacity)
-                Group {
-                    if let m = flow.message {
-                        Text(m).foregroundStyle(flow.messageIsError ? Theme.danger : Theme.success)
-                    } else {
-                        Text(flow.stage == .current ? "So nobody else can change it." : "Type it, or tap the keys.")
-                            .foregroundStyle(Theme.textMuted)
-                    }
-                }
-                .alloText(12)
-                .fixedSize(horizontal: false, vertical: true)
-                Spacer(minLength: 0)
-                HStack(spacing: 8) {
-                    Button(flow.stage == .done ? "Done" : "Cancel") { withAnimation(Theme.Motion.slow) { self.flow = nil } }
-                        .settingsButton(flow.stage == .done ? .primary : .ghost)
-                }
-            }
-            .frame(maxWidth: .infinity, alignment: .leading)
-            SettingsPinInput(flow: flow, large: false, showsKeypad: true)
-        }
-        .padding(18)
-        .frame(height: 260)
+    private func start(_ newPurpose: PinEditor.Purpose) {
+        biometrics = SettingsBiometrics.available
+        purpose = newPurpose
+        flow = SettingsPinFlow(vault: model.pinVault, requireCurrent: status.isSet || newPurpose == .recovery)
+    }
+
+    private func close() {
+        flow?.cancel()
+        flow = nil
     }
 }
 

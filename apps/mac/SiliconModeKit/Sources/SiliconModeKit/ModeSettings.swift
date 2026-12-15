@@ -3,13 +3,19 @@ import Foundation
 /// Every user-configurable knob ("cs" in the spec). Defaults follow understanding.md.
 public struct ModeSettings: Codable, Equatable, Sendable {
     // MARK: Entering
-    /// Auto-enter when the lid tilts below `thresholdAngle`.
+    public enum EntryTriggers: String, Codable, Sendable {
+        case both, tilt, inactivity
+        public var tiltEnabled: Bool { self != .inactivity }
+        public var inactivityEnabled: Bool { self != .tilt }
+    }
+    public var entryTriggers: EntryTriggers = .both
+    /// Master switch, including for users who opted out before inactivity was added.
     public var autoEnterEnabled = true
     /// Lid angle (degrees) below which Silicon Mode is offered.
     public var thresholdAngle: Double = 75
     /// Countdown shown before entering (seconds). 0 enters immediately.
     public var countdownSeconds: Double = 5
-    /// Only auto-enter while at least one agent is running.
+    /// Require an agent for lid entry. Inactivity always requires a running agent.
     public var requireAgentsRunning = true
     /// Seconds the lid must stay above the threshold before auto-entry re-arms after an exit/cancel.
     public var rearmSeconds: Double = 60
@@ -27,7 +33,7 @@ public struct ModeSettings: Codable, Equatable, Sendable {
     /// Show a clock on faces that support it.
     public var showClock = true
     /// Face animation frame rate (30 saves energy on a laptop running for hours; 60 is smoother).
-    public var faceFrameRate: Double = 30
+    public var faceFrameRate: Double = 60
 
     // MARK: Face furniture
     /// What sits on top of the face, corner by corner (see `FurniturePiece`).
@@ -83,6 +89,7 @@ public struct ModeSettings: Codable, Equatable, Sendable {
             if let x = try? c.decodeIfPresent(T.self, forKey: AnyKey(k)) { s[keyPath: kp] = x }
         }
         v("autoEnterEnabled", \.autoEnterEnabled)
+        v("entryTriggers", \.entryTriggers)
         v("thresholdAngle", \.thresholdAngle)
         v("countdownSeconds", \.countdownSeconds)
         v("requireAgentsRunning", \.requireAgentsRunning)

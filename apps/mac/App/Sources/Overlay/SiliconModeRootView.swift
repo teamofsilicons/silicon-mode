@@ -50,7 +50,7 @@ struct SiliconModeRootView: View {
 /// dimmed behind the unlock sheet. Purely visual (never hit-tested).
 ///
 /// The face pauses while it can't be seen properly (under the unlock sheet, during panic) and
-/// runs at about 10 frames per second on displays other than the focused or built-in one.
+/// honors the selected frame rate on both built-in and external displays.
 struct SiliconModeFaceStage: View {
     @Environment(AppModel.self) private var model
     let stage: OverlayStage
@@ -97,9 +97,7 @@ struct SiliconModeFaceStage: View {
     /// The face; scaled, blurred and dimmed behind the unlock sheet.
     private var face: some View {
         SiliconModeFaceLayer(preview: preview,
-                             paused: unlockHere || isPanicking,
-                             fullRate: preview != nil || stage.focusedDisplay == displayID
-                                || CGDisplayIsBuiltin(displayID) != 0)
+                             paused: unlockHere || isPanicking)
             .modifier(PanicGlitchEffect(active: isPanicking && panicStyleID == "glitch"))
             .scaleEffect(unlockHere ? 0.965 : 1)
             .blur(radius: unlockHere ? 22 : 0)
@@ -114,7 +112,6 @@ private struct SiliconModeFaceLayer: View {
     @Environment(AppModel.self) private var model
     var preview: SiliconModePreview?
     var paused: Bool
-    var fullRate: Bool
 
     var body: some View {
         let s = model.settings
@@ -126,8 +123,7 @@ private struct SiliconModeFaceLayer: View {
             options: descriptor.resolvedOptions(s.faceOptions[descriptor.id]),
             showClock: s.showClock,
             isPanicking: preview?.panicking ?? model.isPanicking,
-            // Other displays (not focused, not built in) show the face at about 10 frames per second.
-            frameInterval: fullRate ? interval : max(interval, 0.1),
+            frameInterval: interval,
             paused: paused))
         .equatable()
         .id(descriptor.id)

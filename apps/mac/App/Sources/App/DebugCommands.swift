@@ -39,7 +39,7 @@ enum DebugCommands {
 
     static func handleLaunchArguments() {
         let args = CommandLine.arguments
-        // The control channel can change the PIN and drive the lock, so it only exists in Debug
+        // The control channel can initialize the PIN and drive the lock, so it only exists in Debug
         // builds, or in a Release build explicitly launched with --debug-control (for QA).
         #if DEBUG
         let controlEnabled = true
@@ -76,7 +76,7 @@ enum DebugCommands {
         case "face": m.settings.faceID = val
         case "unlockui": m.unlockPresented = true
         case "quit-unlocked": if !m.isActive { NSApp.terminate(nil) }
-        case "setpin": try? m.pinVault.set(pin: val)
+        case "setpin": _ = try? m.pinVault.set(pin: val) // First-time setup only.
         case "stats": StatsWindow.present()
         case "menubar": MenuBarController.shared.toggle()
         case "onboarding": OnboardingPresenter.present()

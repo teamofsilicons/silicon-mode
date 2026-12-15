@@ -277,7 +277,7 @@ enum FaceASamples {
                          startedAt: now.addingTimeInterval(-ago), updatedAt: now)
         }
         return SampleAgents.sessions + [
-            s("gemini-cli", "g1", "Summarize design review notes", .working, 2400),
+            s("antigravity-cli", "g1", "Summarize design review notes", .working, 2400),
             s("cursor-cli", "cu1", "Port charts to Swift Charts", .working, 600),
             s("grok", "gk1", "Benchmark tokenizer", .idle, 5000),
             s("copilot-cli", "cp1", "Bump dependencies", .error, 1200),

@@ -35,6 +35,12 @@ struct SettingsFacesPane: View {
                 SettingsRow(icon: "clock", title: "Show a clock", detail: "On faces that support one.") {
                     Toggle("Show a clock", isOn: $model.settings.showClock).settingsSwitch()
                 }
+                SettingsDivider(inset: 54)
+                SettingsRow(icon: "speedometer", title: "Animation", detail: "30 fps saves power on battery.") {
+                    SettingsSegmented(options: [(30.0, "30 fps"), (60.0, "60 fps")],
+                                      selection: $model.settings.faceFrameRate)
+                        .accessibilityLabel("Animation frame rate")
+                }
                 ForEach(selected.options) { spec in
                     SettingsDivider(inset: 54)
                     SettingsFaceOptionRow(spec: spec, values: Binding(
@@ -54,8 +60,6 @@ struct SettingsFacesPane: View {
                     .padding(8)
                 }
             }
-            SettingsNote(icon: "storefront", text: "More faces are coming to the marketplace. Sign in with your Silicon account to get them.")
-                .padding(.leading, 4)
         }
     }
 }
@@ -94,7 +98,7 @@ struct SettingsFaceGrid: View {
     var faceOptions: [String: [String: FaceOptionValue]]
     var showClock: Bool
     var columns = 3
-    var showsMarketplaceTile = true
+    var showsMarketplaceTile = false
     var compact = false
     @State private var hovered: String?
 

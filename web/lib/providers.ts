@@ -1,5 +1,4 @@
-// Agent providers as the Mac reports them (`agent_sessions.provider`). Marks are monograms in a
-// provider colour (no third-party logos). Unknown ids fall back to a neutral mark.
+// Agent providers as the Mac reports them (`agent_sessions.provider`).
 
 export interface ProviderInfo {
   id: string;
@@ -15,6 +14,8 @@ const KNOWN: ProviderInfo[] = [
   { id: "pi", name: "pi", color: "#8B5CF6", mono: "π" },
   { id: "grok", name: "Grok", color: "#2B2B2B", mono: "G" },
   { id: "antigravity", name: "Antigravity", color: "#4C86FF", mono: "A" },
+  { id: "antigravity_cli", name: "Antigravity CLI", color: "#2F74E8", mono: "Ag" },
+  { id: "antigravity_ide", name: "Antigravity IDE", color: "#4C8DF6", mono: "Ag" },
   { id: "gemini", name: "Gemini CLI", color: "#3A7BF6", mono: "Ge" },
   { id: "hermes", name: "Hermes", color: "#C08A1E", mono: "H" },
   { id: "openclaw", name: "OpenClaw", color: "#E4572E", mono: "OC" },
@@ -30,6 +31,7 @@ const BY_ID = new Map(KNOWN.map((p) => [p.id, p]));
 export function normalizeProvider(id: string): string {
   const k = id.trim().toLowerCase().replace(/[\s-]+/g, "_");
   if (k === "gemini_cli") return "gemini";
+  if (k === "agy") return "antigravity_cli";
   if (k.startsWith("silicon")) return "silicon";
   return k;
 }
@@ -44,5 +46,5 @@ export function provider(id: string): ProviderInfo {
 
 /** The providers the landing page lists, in order. */
 export const SUPPORTED: ProviderInfo[] = [
-  "claude_code", "codex", "opencode", "pi", "grok", "antigravity", "gemini", "hermes", "openclaw", "silicon",
+  "claude_code", "codex", "antigravity_cli", "opencode", "pi", "grok", "antigravity", "cursor", "hermes", "openclaw", "silicon",
 ].map((id) => BY_ID.get(id)!);

@@ -128,7 +128,7 @@ final class OverlayController {
         s.countdownFrozenRemaining = nil
         s.countdownStart = MonotonicClock.now()
         s.countdownDuration = max(model.settings.countdownSeconds, 0.1)
-        if case .countdown(let start, let duration) = model.phase {
+        if case .countdown(let start, let duration, _) = model.phase {
             s.countdownStart = start
             s.countdownDuration = duration
         }
@@ -159,7 +159,7 @@ final class OverlayController {
         guard countdownShown, countdownTeardown == nil else { return }
         let s = countdownStage
         // Called before the engine's phase is mirrored, so this is still the live countdown.
-        if case .countdown(let start, let duration) = model.phase {
+        if case .countdown(let start, let duration, _) = model.phase {
             s.countdownFrozenRemaining = max(0, duration - (MonotonicClock.now() - start))
         } else {
             s.countdownFrozenRemaining = 0

@@ -50,6 +50,7 @@ enum SnapshotHarness {
         FontRegistry.registerBundledFonts()
         if let t = args.firstIndex(of: "--time"), t + 1 < args.count { time = Double(args[t + 1]) }
         let id = i + 1 < args.count ? args[i + 1] : "list"
+        if SceneChecks.run(id, arguments: Array(args.dropFirst(i+2))) { return true }
         if id == "list" {
             print(all.map(\.id).joined(separator: "\n"))
             return true

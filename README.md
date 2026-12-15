@@ -3,10 +3,20 @@
 A native Mac app that turns a half-closed MacBook into a calm, animated status screen while your
 coding agents work — and keeps it awake, locked and watched until you come back.
 
-Tilt the lid below 75° while agents run → a 5-second countdown slides down from the top of the
-screen → Silicon Mode blooms in with a face (Bounce, Orbit, Chomp, Clock, Desk), live agent stats,
-tail logs and questions you can answer. For the first minute you can turn it off freely; after that
-it's locked behind your 6-digit PIN or Touch ID. Close the lid while agents run and it panics.
+While agents run, tilt the lid below 75° or leave the Mac idle for 3 minutes. A 5-second countdown
+appears before Silicon Mode opens with a face (Koi, Embers, Night Shift, Bounce, Desk or Orbit), live agent stats,
+tail logs and questions you can answer. Keyboard or pointer input cancels an inactivity countdown.
+Choose either trigger or both in Settings → Silicon Mode. Inactivity works without a lid sensor
+and always requires a running agent. You can turn Silicon Mode off freely for the first minute.
+After that it locks. Closing the lid while agents run triggers the alarm.
+
+Unlock with a 6-digit PIN or Touch ID. Settings → Unlock lets you change the PIN with Touch ID
+and add an optional recovery phrase. Choose **Forgot PIN?** on the keypad to set a new PIN with
+a fingerprint or the previously saved phrase. The PIN and phrase are salted and hashed separately
+in this Mac’s Keychain. They are independent of Silicon account sign-in.
+
+Preview interface sounds in Settings → General and alerts in Settings → Panic.
+Run `uv run scripts/make-sounds.py --report --check-player` to regenerate and test the original WAVs offline.
 
 Download (notarized, macOS 26+): **https://mode.teamofsilicons.com/download** · Web app: https://mode.teamofsilicons.com/app
 
@@ -35,6 +45,27 @@ open "build/dd/Build/Products/Debug/Silicon Mode.app"
 ```
 
 Tests: `cd apps/mac/SiliconModeKit && swift test`.
+
+### Preview the six faces
+
+Open the generated Xcode project and run the **SiliconFaceStudio** scheme for an independent preview.
+Its simulated sessions use the same Metal scenes, provider marks and question cards as the overlay.
+The preview runs without installing hooks or turning on the lock screen.
+
+**Play demo** cycles through requests, completed jobs and errors. **Tour** changes scenes every ten
+seconds. Use both together or choose individual events and agents. Press **⌘K** to hide the controls
+and click the scene to bring them back. Audio starts muted.
+
+The app keeps existing Clock, Chomp and 30 fps preferences. New settings use 60 fps.
+See the [scene renderer](docs/FACE-RENDERING.md) and [provider marks](apps/mac/App/Resources/Logos/SOURCES.md).
+
+To check scenes offscreen, pass `--snapshot scene-orbit-active /tmp/orbit.png 3008 1692 --time 1.5`
+to the Silicon Mode executable. Snapshots use 2× scale. Replace `orbit` with `koi`, `embers`,
+`night-shift`, `bounce` or `desk`. Other fixtures include `empty`, `solo`, `busy`, `identities`
+and `crowd`. Use `--snapshot scene-benchmark 6016 3384 360` for offscreen GPU times with six agents.
+These exclude presentation, compositing, UI layout and label uploads.
+
+### Debug commands
 
 Without tilting the lid (debug builds):
 

@@ -3,7 +3,7 @@ import AppKit
 import SiliconModeKit
 
 // Shared title styles for onboarding pages.
-private struct OnboardingTitle: View {
+struct OnboardingTitle: View {
     let text: String
     var size: CGFloat = 28
     var body: some View {
@@ -28,7 +28,7 @@ private struct OnboardingBody: View {
 }
 
 /// A round glyph badge with the silicon gradient.
-private struct OnboardingGlyph: View {
+struct OnboardingGlyph: View {
     let symbol: String
     var size: CGFloat = 44
     var body: some View {
@@ -54,7 +54,7 @@ struct OnboardingWelcomeStep: View {
                 OnboardingTitle(text: "Silicon Mode", size: 34)
             }
             .padding(.top, 10)
-            Text("Half-close your Mac while agents work. It stays awake, shows what they're up to, and guards the lid until you're back.")
+            Text("While agents work, tilt the lid or step away for 3 minutes. It stays awake, shows what they're up to, and guards the lid until you're back.")
                 .alloText(15)
                 .foregroundStyle(Theme.textMuted)
                 .multilineTextAlignment(.center)
@@ -105,7 +105,7 @@ struct OnboardingHowStep: View {
             VStack(alignment: .leading, spacing: 18) {
                 VStack(alignment: .leading, spacing: 8) {
                     OnboardingTitle(text: "Tilt your lid to try it")
-                    OnboardingBody(text: "Silicon Mode watches the hinge. Below \(SettingsFormat.degrees(saved)), with agents running, it takes over the screen.")
+                    OnboardingBody(text: "While agents run, tilt below \(SettingsFormat.degrees(saved)) or leave your Mac idle for 3 minutes.")
                     HStack(spacing: 10) {
                         Button { capture.start(model: model, angle: live) } label: {
                             Label("Set with your lid…", systemImage: "laptopcomputer")
@@ -124,9 +124,9 @@ struct OnboardingHowStep: View {
                 line(icon: "timer", title: "Countdown",
                      text: "\(Int(model.settings.countdownSeconds)) seconds to say \u{201C}not now\u{201D} before the face appears.")
                 line(icon: "hourglass", title: "Grace",
-                     text: "For the first \(SettingsFormat.duration(model.settings.graceSeconds, zero: "moment")), lift the lid to leave. No PIN.")
+                     text: "Turn off without a PIN for \(SettingsFormat.duration(model.settings.graceSeconds, zero: "a moment")).")
                 line(icon: "lock", title: "Lock & panic",
-                     text: "Then only your PIN gets you out, and closing it further sounds the alarm.")
+                     text: "Then use your PIN or Touch ID. Closing the lid can sound an alarm.")
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -185,7 +185,7 @@ struct OnboardingHowStep: View {
         let text: String
         let color: Color
         if live == nil {
-            text = "No lid sensor here. Use \u{2303}\u{2325}S instead."
+            text = "No sensor needed for idle entry."
             color = Theme.textMuted
         } else if below {
             text = "That's the zone. Silicon Mode would start."
@@ -579,7 +579,7 @@ struct OnboardingDoneStep: View {
                 .padding(.bottom, 14)
             OnboardingTitle(text: "You're all set", size: 32)
                 .padding(.top, 4)
-            Text("Tilt your lid below \(SettingsFormat.degrees(model.settings.thresholdAngle)) while agents run.")
+            Text("While agents run, tilt below \(SettingsFormat.degrees(model.settings.thresholdAngle)) or step away for 3 minutes.")
                 .alloText(16)
                 .foregroundStyle(Theme.textSecondary)
                 .padding(.top, 8)

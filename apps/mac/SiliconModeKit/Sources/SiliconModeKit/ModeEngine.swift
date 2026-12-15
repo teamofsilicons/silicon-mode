@@ -5,20 +5,24 @@ import Foundation
 ///
 /// Rules (understanding.md):
 /// - Lid below threshold, *stable*, agents running, auto-entry armed → countdown.
+/// - Three minutes without input while an agent runs → countdown. Resuming input cancels it.
 /// - Countdown completes → Silicon Mode; the stable angle at entry is the "Silicon Mode angle".
-/// - "Do not enter" during countdown → disarmed until the lid is back up for `rearmSeconds`.
-/// - First `graceSeconds` inside: can be turned off without PIN, and lifting the lid back up ends it.
+/// - A declined tilt re-arms after the lid is back up for `rearmSeconds`.
+/// - During grace, turn off without a PIN. Lifting the lid also ends a tilt session.
 ///   After that it locks: only PIN / Touch ID (`.unlocked`) exits. Never auto-exits.
-/// - Any exit disarms auto-entry until the lid has been back up for `rearmSeconds`.
+/// - Exiting or declining resets the lid re-arm timer and requires a fresh idle interval.
 /// - Panic: while active and agents run, the lid *closing* below the panic angle → panic.
 ///   Not on opening, not right after wake. The panic angle is `panicRatio * angle`, or 30% below the
 ///   trigger angle when the Silicon Mode angle is above it (see `panicAngle`). The Silicon Mode angle
 ///   only follows the lid *down* when it rests somewhere lower; opening the lid further never raises
 ///   it, so putting the lid back where it was after over-correcting can't alarm.
 public struct ModeEngine: Sendable {
+    public static let inactivitySeconds: TimeInterval = 180
+    public enum Trigger: Equatable, Sendable { case manual, tilt, inactivity }
+
     public enum Phase: Equatable, Sendable {
         case idle
-        case countdown(startedAt: Double, duration: Double)
+        case countdown(startedAt: Double, duration: Double, trigger: Trigger)
         case active(Active)
 
         public var isActive: Bool { if case .active = self { return true }; return false }
@@ -30,8 +34,8 @@ public struct ModeEngine: Sendable {
         public var enteredAt: Double
         /// The Silicon Mode angle used for panic detection (nil if the sensor is unavailable).
         public var baselineAngle: Double?
-        /// Entered via shortcut/menu rather than the lid.
-        public var manual: Bool
+        public var trigger: Trigger
+        public var manual: Bool { trigger == .manual }
         public var locked: Bool
         public var panicSince: Double?
         public var isPanicking: Bool { panicSince != nil }
@@ -52,14 +56,13 @@ public struct ModeEngine: Sendable {
         /// Temporarily stop auto-entry until `until` (monotonic seconds), or nil to resume.
         case pauseAutoEntry(until: Double?)
         /// Hold auto-entry off while the lid is moved on purpose (Settings capturing the trigger
-        /// angle). Releasing keeps it off until the lid is back up past the threshold, so a lid left
-        /// resting at the angle just captured doesn't start the countdown.
+        /// angle). After release only tilt waits for the lid to rise past the threshold.
         case holdAutoEntry(Bool)
         /// Re-enter an already locked session (the app was killed or crashed while locked).
         case restoreLocked
     }
 
-    public enum CancelReason: Equatable, Sendable { case userDeclined, lidRaised, agentsStopped, disabled, sleep }
+    public enum CancelReason: Equatable, Sendable { case userDeclined, lidRaised, inputResumed, agentsStopped, disabled, sleep }
     public enum ExitReason: Equatable, Sendable { case turnedOff, lidRaised, unlocked }
     public enum PanicEnd: Equatable, Sendable { case lidReopened, settled }
 
@@ -102,19 +105,20 @@ public struct ModeEngine: Sendable {
 
     // MARK: State
     public private(set) var phase: Phase = .idle
-    /// Auto-entry armed (false after an exit/cancel until the lid is back up long enough).
+    /// Lid entry armed (false after an exit/cancel until the lid is back up long enough).
     public private(set) var armed = true
     public private(set) var sampler = AngleSampler()
     public var settings: ModeSettings
 
     private var aboveSince: Double?
+    private var idleEligibleAfter: Double = -.infinity
+    private var sleeping = false
     private var wakeSuppressUntil: Double = -.infinity
     private var pausedUntil: Double?
     /// `.holdAutoEntry(true)` is in effect.
     private var held = false
     /// Released from a hold, waiting for the lid to come back up.
     private var heldUntilRaised = false
-    private var autoEntryHeld: Bool { held || heldUntilRaised }
     private var lastNow: Double = 0
 
     public init(settings: ModeSettings = .default) {
@@ -126,7 +130,7 @@ public struct ModeEngine: Sendable {
     public var currentAngle: Double? { sampler.latest }
 
     public func countdownRemaining(now: Double) -> Double? {
-        if case .countdown(let s, let d) = phase { return max(0, d - (now - s)) }
+        if case .countdown(let s, let d, _) = phase { return max(0, d - (now - s)) }
         return nil
     }
 
@@ -152,7 +156,8 @@ public struct ModeEngine: Sendable {
     /// Feed one sensor sample (angle nil when the sensor is unavailable) and the number of
     /// running agents (working or waiting on the user).
     @discardableResult
-    public mutating func update(now: Double, angle: Double?, agentsRunning: Int) -> [ModeEvent] {
+    public mutating func update(now: Double, angle: Double?, agentsRunning: Int,
+                                idleSeconds: TimeInterval? = nil) -> [ModeEvent] {
         lastNow = now
         var events: [ModeEvent] = []
         if let angle {
@@ -178,31 +183,47 @@ public struct ModeEngine: Sendable {
             if heldUntilRaised, a >= threshold + raiseHysteresis { heldUntilRaised = false }
         }
 
+        let automatic = settings.autoEnterEnabled && !sleeping && now >= wakeSuppressUntil
+            && !isAutoEntryPaused(now: now) && !held
+        let inactive = now >= idleEligibleAfter && (idleSeconds.map { $0.isFinite && $0 >= Self.inactivitySeconds } ?? false)
+        let triggers = settings.entryTriggers
+
         switch phase {
         case .idle:
-            guard let a, settings.autoEnterEnabled, armed, !isAutoEntryPaused(now: now), !autoEntryHeld else { break }
-            guard a < threshold, sampler.isStable(now: now, window: stabilityWindow, tolerance: stabilityTolerance) else { break }
-            guard !settings.requireAgentsRunning || agentsRunning > 0 else { break }
-            guard now >= wakeSuppressUntil else { break }
+            guard automatic else { break }
+            let trigger: Trigger
+            if triggers.tiltEnabled, armed, !heldUntilRaised, let a, a < threshold,
+               !settings.requireAgentsRunning || agentsRunning > 0,
+               sampler.isStable(now: now, window: stabilityWindow, tolerance: stabilityTolerance) {
+                trigger = .tilt
+            } else if triggers.inactivityEnabled, agentsRunning > 0, inactive {
+                trigger = .inactivity
+            } else { break }
             if settings.countdownSeconds <= 0 {
-                events += enter(now: now, manual: false)
+                events += enter(now: now, trigger: trigger)
             } else {
-                phase = .countdown(startedAt: now, duration: settings.countdownSeconds)
+                phase = .countdown(startedAt: now, duration: settings.countdownSeconds, trigger: trigger)
                 events.append(.countdownStarted(duration: settings.countdownSeconds))
             }
 
-        case .countdown(let startedAt, let duration):
-            if let a, a >= threshold + raiseHysteresis * 0.5 {
+        case .countdown(let startedAt, let duration, let trigger):
+            let reason: CancelReason?
+            if !automatic || (trigger == .tilt ? !triggers.tiltEnabled : !triggers.inactivityEnabled) {
+                reason = .disabled
+            } else if trigger == .tilt, let a, a >= threshold + raiseHysteresis * 0.5 {
+                reason = .lidRaised
+            } else if (trigger == .inactivity || settings.requireAgentsRunning) && agentsRunning == 0 {
+                reason = .agentsStopped
+            } else if trigger == .inactivity && !inactive {
+                reason = .inputResumed
+            } else {
+                reason = nil
+            }
+            if let reason {
                 phase = .idle
-                events.append(.countdownCancelled(.lidRaised))
-            } else if settings.requireAgentsRunning && agentsRunning == 0 {
-                phase = .idle
-                events.append(.countdownCancelled(.agentsStopped))
-            } else if !settings.autoEnterEnabled || isAutoEntryPaused(now: now) || autoEntryHeld {
-                phase = .idle
-                events.append(.countdownCancelled(.disabled))
+                events.append(.countdownCancelled(reason))
             } else if now - startedAt >= duration {
-                events += enter(now: now, manual: false)
+                events += enter(now: now, trigger: trigger)
             }
 
         case .active(var act):
@@ -213,7 +234,7 @@ public struct ModeEngine: Sendable {
                 events.append(.locked)
             }
             // Lid back up during grace → leave (lid-entered sessions only).
-            if !act.locked, !act.manual, let a, a >= threshold + raiseHysteresis,
+            if !act.locked, act.trigger == .tilt, let a, a >= threshold + raiseHysteresis,
                sampler.isStable(now: now, window: 0.5, tolerance: 3) {
                 events += exit(.lidRaised)
                 return events
@@ -237,7 +258,8 @@ public struct ModeEngine: Sendable {
         case .enterNow:
             switch phase {
             case .active: return []
-            case .idle, .countdown: return enter(now: now, manual: !phase.isCountdown)
+            case .idle: return enter(now: now, trigger: .manual)
+            case .countdown(_, _, let trigger): return enter(now: now, trigger: trigger)
             }
         case .turnOff:
             guard let a = phase.active, !a.locked else { return [] }
@@ -246,6 +268,8 @@ public struct ModeEngine: Sendable {
             guard phase.isActive else { return [] }
             return exit(.unlocked)
         case .systemDidWake:
+            sleeping = false
+            idleEligibleAfter = now + Self.inactivitySeconds
             wakeSuppressUntil = now + wakeSuppressSeconds
             sampler.reset()
             var ev: [ModeEvent] = []
@@ -256,6 +280,7 @@ public struct ModeEngine: Sendable {
             }
             return ev
         case .systemWillSleep:
+            sleeping = true
             if phase.isCountdown {
                 phase = .idle
                 return [.countdownCancelled(.sleep)]
@@ -274,7 +299,7 @@ public struct ModeEngine: Sendable {
                 phase = .active(act)
                 return [.locked]
             }
-            var ev = enter(now: now, manual: true)
+            var ev = enter(now: now, trigger: .manual)
             if case .active(var act) = phase, !act.locked {
                 act.locked = true
                 phase = .active(act)
@@ -298,7 +323,7 @@ public struct ModeEngine: Sendable {
                 }
                 return []
             }
-            // Released: stay off until the lid is back up (unless it already is).
+            // Tilt waits for the lid to rise. Inactivity is independent of the sensor.
             let up = sampler.latest.map { $0 >= settings.thresholdAngle + raiseHysteresis } ?? false
             heldUntilRaised = !up
             return []
@@ -307,12 +332,12 @@ public struct ModeEngine: Sendable {
 
     // MARK: Internals
 
-    private mutating func enter(now: Double, manual: Bool) -> [ModeEvent] {
+    private mutating func enter(now: Double, trigger: Trigger) -> [ModeEvent] {
         let baseline = sampler.median(now: now, window: 0.5)
-        let act = Active(enteredAt: now, baselineAngle: baseline, manual: manual,
+        let act = Active(enteredAt: now, baselineAngle: baseline, trigger: trigger,
                          locked: settings.graceSeconds <= 0, panicSince: nil)
         phase = .active(act)
-        var ev: [ModeEvent] = [.entered(manual: manual, baseline: baseline)]
+        var ev: [ModeEvent] = [.entered(manual: act.manual, baseline: baseline)]
         if act.locked { ev.append(.locked) }
         return ev
     }
@@ -327,6 +352,8 @@ public struct ModeEngine: Sendable {
     }
 
     private mutating func disarm() -> [ModeEvent] {
+        // Inactivity is independent of the sensor, including on desktop Macs.
+        idleEligibleAfter = lastNow + Self.inactivitySeconds
         // The lid has to come back up (and stay) before auto-entry can fire again.
         aboveSince = nil
         if let a = sampler.latest, a >= settings.thresholdAngle + raiseHysteresis * 0.5 { aboveSince = lastNow }

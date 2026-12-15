@@ -1,13 +1,7 @@
 import { Coffee, Fingerprint, Lock, Siren } from "lucide-react";
-import { FaceCanvas } from "@/components/faces/FaceCanvas";
+import { FacePreview } from "./FacePreview";
 import { InView } from "./InView";
 import styles from "./Steps.module.css";
-
-const MINI_AGENTS = [
-  { color: "#D97757", mono: "C", state: "working" as const },
-  { color: "#10A37F", mono: "Cx", state: "waiting" as const },
-  { color: "#8B5CF6", mono: "π", state: "working" as const },
-];
 
 export function Steps() {
   return (
@@ -17,8 +11,8 @@ export function Steps() {
           <TiltArt />
         </div>
         <span className={styles.num}>1</span>
-        <h3>Tilt the lid below 75°</h3>
-        <p>Silicon Mode reads your MacBook&apos;s lid-angle sensor. When agents are running and the lid settles below 75°, it starts counting.</p>
+        <h3>Tilt the lid or step away</h3>
+        <p>While an agent works, tilt a supported MacBook below 75° or leave your Mac idle for three minutes. Choose either trigger or both in Settings.</p>
       </InView>
 
       <InView as="article" className={styles.card}>
@@ -27,19 +21,19 @@ export function Steps() {
         </div>
         <span className={styles.num}>2</span>
         <h3>Five seconds to change your mind</h3>
-        <p>A countdown blurs in from the top with a <em>Do not enter Silicon Mode</em> button. Lying down with the laptop? Tap it and it leaves you alone.</p>
+        <p>Cancel the countdown on screen. If it started while you were away, moving the pointer or pressing a key cancels it too.</p>
       </InView>
 
       <InView as="article" className={styles.card}>
         <div className={`${styles.art} ${styles.night}`}>
-          <FaceCanvas face="orbit" agents={MINI_AGENTS} fps={30} offset={4} className={styles.mini} label="A Silicon Mode face" />
+          <FacePreview face="embers" className={styles.mini} />
           <span className={styles.awake}>
             <Coffee size={12} strokeWidth={2} aria-hidden="true" /> Mac stays awake
           </span>
         </div>
         <span className={styles.num}>3</span>
         <h3>Your agents, as a face</h3>
-        <p>The screen blooms into a living face that shows who&apos;s working, who finished and who needs you — with the last few events and questions you can answer.</p>
+        <p>See who’s working, read recent activity and answer questions as they come in.</p>
       </InView>
 
       <InView as="article" className={styles.card}>
@@ -47,8 +41,8 @@ export function Steps() {
           <PinArt />
         </div>
         <span className={styles.num}>4</span>
-        <h3>Locked to your PIN</h3>
-        <p>For the first minute you can simply open the lid. After that it never turns off by itself — only your 6-digit PIN (or Touch ID) ends it.</p>
+        <h3>PIN or Touch ID</h3>
+        <p>After the first minute, use your six-digit PIN or Touch ID to exit. Set up a private recovery phrase in Settings in case you forget your PIN.</p>
       </InView>
 
       <InView as="article" className={`${styles.card} ${styles.panic}`}>

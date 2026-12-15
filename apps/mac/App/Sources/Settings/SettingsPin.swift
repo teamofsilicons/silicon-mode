@@ -11,16 +11,21 @@ import SiliconModeKit
 @MainActor @Observable
 final class SettingsPinStatus {
     static let shared = SettingsPinStatus()
-    private(set) var isSet: Bool
+    private(set) var isSet = false
+    private(set) var hasRecovery = false
 
-    private init() { isSet = SettingsRender.previewPinSet ?? AppModel.shared.pinVault.isSet }
+    private init() { refresh() }
 
     func refresh() {
-        let v = SettingsRender.previewPinSet ?? AppModel.shared.pinVault.isSet
-        if v != isSet { isSet = v }
+        if let preview = SettingsRender.previewPinSet {
+            isSet = preview
+            hasRecovery = false
+        } else {
+            let vault = AppModel.shared.pinVault
+            isSet = vault.mayBeSet
+            hasRecovery = vault.hasRecovery
+        }
     }
-
-    func markSet() { isSet = true }
 }
 
 // MARK: - PIN flow (set / change)
@@ -37,12 +42,31 @@ final class SettingsPinFlow {
     private(set) var shakes: CGFloat = 0
     private(set) var busy = false
     private var first = ""
-    private let vault: PinVault
+    let vault: PinVault
+    private(set) var authorization: PinVault.Authorization?
+    private var cancelled = false
+    private let requireCurrent: Bool
     var onSaved: (() -> Void)?
 
-    init(vault: PinVault, requireCurrent: Bool) {
+    init(vault: PinVault, requireCurrent: Bool, authorization: PinVault.Authorization? = nil) {
         self.vault = vault
-        stage = requireCurrent ? .current : .new
+        self.requireCurrent = requireCurrent
+        self.authorization = authorization
+        stage = requireCurrent && authorization == nil ? .current : .new
+    }
+
+    func cancel() {
+        cancelled = true
+        authorization = nil
+        digits = ""
+        first = ""
+        onSaved = nil
+    }
+
+    func authorized(_ proof: PinVault.Authorization) {
+        guard !cancelled, stage == .current else { return }
+        authorization = proof
+        advance(.new)
     }
 
     var title: String {
@@ -54,19 +78,19 @@ final class SettingsPinFlow {
         }
     }
 
-    var stepIndex: Int {
-        switch stage { case .current: 0; case .new: 1; case .confirm: 2; case .done: 3 }
-    }
-
-    func restart(requireCurrent: Bool) {
-        stage = requireCurrent ? .current : .new
-        digits = ""; first = ""; message = nil; messageIsError = false
+    func switchMethod() {
+        guard stage == .current, !busy else { return }
+        clearMessage()
+        digits = ""
     }
 
     func type(_ c: Character) {
-        guard !busy, stage != .done, digits.count < PinVault.pinLength, c.isASCII, c.isNumber else { return }
+        guard !busy, !cancelled, stage != .done, digits.count < PinVault.pinLength, c.isASCII, c.isNumber else { return }
         digits.append(c)
-        if message != nil, messageIsError { message = nil }
+        if !SnapshotHarness.isRendering, AppModel.shared.settings.uiSoundsEnabled {
+            AppModel.shared.sounds.play(.keypress)
+        }
+        clearMessage()
         if digits.count == PinVault.pinLength { submit() }
     }
 
@@ -75,50 +99,101 @@ final class SettingsPinFlow {
         digits.removeLast()
     }
 
+    func clearMessage() {
+        message = nil
+        messageIsError = false
+    }
+
+    private func checked(_ result: PinVault.Check, method: String) {
+        guard !cancelled else { return }
+        if let proof = result.authorization { authorized(proof); return }
+        switch result.result {
+        case .wrong(let left): fail("Incorrect \(method). \(left) \(left == 1 ? "try" : "tries") left.")
+        case .throttled(let s): fail("Too many tries. Wait \(Int(s.rounded(.up))) seconds.")
+        case .unavailable, .notSet, .ok: fail("Couldn’t verify your \(method). Check your Keychain and try again.")
+        }
+    }
+
+    func checkRecovery(_ answer: String) {
+        guard !busy, !cancelled, stage == .current else { return }
+        busy = true
+        Task {
+            let vault = self.vault
+            let r = await Task.detached { vault.checkRecovery(answer) }.value
+            checked(r, method: "phrase")
+            busy = false
+        }
+    }
+
+    func saveRecovery(_ answer: String?) {
+        guard !busy, !cancelled, stage == .new, let proof = authorization else { return }
+        busy = true
+        Task {
+            defer { busy = false }
+            let vault = self.vault
+            do {
+                try await Task.detached { try vault.setRecovery(answer, authorizedBy: proof) }.value
+                authorization = nil
+                saved(answer == nil ? "Recovery phrase removed." : "Recovery phrase saved on this Mac.")
+            } catch { saveFailed(error) }
+        }
+    }
+
     private func submit() {
         let pin = digits
         busy = true
         Task {
+            defer { busy = false }
             try? await Task.sleep(for: .milliseconds(160)) // let the last dot land
+            guard !cancelled else { return }
             let vault = self.vault
             switch stage {
             case .current:
-                let r = await Task.detached { vault.verify(pin) }.value
-                switch r {
-                case .ok, .notSet: advance(.new)
-                case .unavailable: fail("Couldn't read your current PIN from the Keychain. Try again.")
-                case .wrong(let left): fail(left == 1 ? "Wrong PIN. 1 try left before a short wait." : "Wrong PIN. \(left) tries left.")
-                case .throttled(let s): fail("Too many tries. Wait \(Int(s.rounded())) s and try again.")
-                }
+                let r = await Task.detached { vault.checkPIN(pin) }.value
+                checked(r, method: "PIN")
             case .new:
                 if Set(pin).count == 1 || "0123456789".contains(pin) || "9876543210".contains(pin) {
-                    fail("Pick something less guessable than \(pin).")
+                    fail("Avoid repeated or consecutive digits.")
                 } else {
                     first = pin
                     advance(.confirm)
                 }
             case .confirm:
-                if pin == first {
-                    let ok = await Task.detached { (try? vault.set(pin: pin)) != nil }.value
-                    if ok {
-                        advance(.done)
-                        message = "Your PIN is saved in the Keychain (hashed, never stored as-is)."
-                        messageIsError = false
-                        SettingsPinStatus.shared.markSet()
-                        onSaved?()
-                    } else {
-                        stage = .new
-                        fail("Couldn't save to the Keychain. Try again.")
-                    }
-                } else {
-                    first = ""
+                let matches = pin == first
+                first = ""
+                guard matches else {
                     stage = .new
-                    fail("Those didn't match. Choose your PIN again.")
+                    fail("Those didn’t match. Choose your PIN again.")
+                    return
                 }
-            case .done:
-                break
+                let proof = authorization
+                guard !requireCurrent || proof != nil else { saveFailed(PinError.authorizationRequired); return }
+                do {
+                    let next = try await Task.detached { try vault.set(pin: pin, authorizedBy: proof) }.value
+                    if !cancelled { authorization = next }
+                    saved("PIN saved on this Mac.")
+                } catch { saveFailed(error) }
+            case .done: break
             }
-            busy = false
+        }
+    }
+
+    private func saved(_ text: String) {
+        SettingsPinStatus.shared.refresh()
+        guard !cancelled else { return }
+        advance(.done)
+        message = text
+        onSaved?()
+    }
+
+    private func saveFailed(_ error: Error) {
+        if case PinError.authorizationRequired = error {
+            authorization = nil
+            stage = .current
+            fail("Please verify again before making changes.")
+        } else {
+            stage = .new
+            fail("Couldn’t save to the Keychain. Try again.")
         }
     }
 
@@ -126,11 +201,11 @@ final class SettingsPinFlow {
         withAnimation(Theme.Motion.moderate) {
             stage = s
             digits = ""
-            message = nil
+            clearMessage()
         }
     }
 
-    private func fail(_ text: String) {
+    func fail(_ text: String) {
         message = text
         messageIsError = true
         withAnimation(.linear(duration: 0.42)) { shakes += 1 }

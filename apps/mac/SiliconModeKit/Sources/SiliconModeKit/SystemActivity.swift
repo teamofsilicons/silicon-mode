@@ -252,10 +252,12 @@ public final class SystemActivitySampler: @unchecked Sendable {
             return
         }
         queue.async { [weak self] in
-            guard let self else { return }
+            // An overlay can close and release its sampler before the queue runs.
+            // Even a cancelled dispatch source must be activated before its last release.
+            defer { timer.resume() }
+            guard let self, self.control.current.generation == gen else { return }
             self.loop = Loop()
             self.prime()
-            timer.resume()
         }
     }
 

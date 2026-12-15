@@ -21,8 +21,8 @@ settings:
     CODE_SIGN_STYLE: Automatic
     ENABLE_HARDENED_RUNTIME: YES
     SWIFT_VERSION: "6.0"
-    MARKETING_VERSION: "0.1.5"
-    CURRENT_PROJECT_VERSION: "6"
+    MARKETING_VERSION: "0.1.6"
+    CURRENT_PROJECT_VERSION: "7"
     MACOSX_DEPLOYMENT_TARGET: "26.0"
     ENABLE_USER_SCRIPT_SANDBOXING: NO
     SWIFT_STRICT_CONCURRENCY: complete
@@ -99,6 +99,40 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: ai.tos.mode
             CFBundleURLSchemes: [ai.tos.mode]
+  # Independent local design tool. This target is never embedded in Silicon Mode.
+  SiliconFaceStudio:
+    type: application
+    platform: macOS
+    sources:
+      - path: Studio
+      - path: App/Sources
+        excludes: [App/SiliconModeApp.swift]
+      - path: App/Resources/Fonts
+        type: folder
+        buildPhase: resources
+      - path: App/Resources/Sounds
+        type: folder
+        buildPhase: resources
+    dependencies:
+      - package: SiliconModeKit
+        product: SiliconModeKit
+    settings:
+      base:
+        PRODUCT_NAME: Silicon Face Studio
+        PRODUCT_BUNDLE_IDENTIFIER: ai.tos.mode.face-studio
+        PRODUCT_MODULE_NAME: SiliconFaceStudio
+        GENERATE_INFOPLIST_FILE: NO
+        INFOPLIST_FILE: Studio/Info.plist
+        ENABLE_DEBUG_DYLIB: NO
+        MTL_ENABLE_DEBUG_INFO: NO
+    info:
+      path: Studio/Info.plist
+      properties:
+        CFBundleDisplayName: Silicon Face Studio
+        CFBundleIconFile: FaceStudio.icns
+        LSMinimumSystemVersion: "26.0"
+        NSPrincipalClass: NSApplication
+        NSHighResolutionCapable: true
   silicon-mode-hook:
     type: tool
     platform: macOS
@@ -112,6 +146,12 @@ targets:
         SKIP_INSTALL: YES
         SWIFT_STRICT_CONCURRENCY: minimal
 schemes:
+  SiliconFaceStudio:
+    build:
+      targets:
+        SiliconFaceStudio: all
+    run:
+      config: Debug
   SiliconMode:
     build:
       targets:

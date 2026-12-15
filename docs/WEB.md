@@ -13,11 +13,11 @@ colours on top (`app/globals.css`), Allo exactly as Accounts serves it
 
 | Path | What it is |
 |---|---|
-| `/` | Landing: the half-closing laptop hero (lid 108° → 62°, 5-s countdown with progressive blur, the bump-wave bloom into the Orbit face, then "Locked"), how it works, the five faces live on canvas, supported agents, phone & web, download. |
+| `/` | Landing: the half-closing laptop hero (lid 108° → 62°, 5-s countdown with progressive blur, the bump-wave bloom into the Orbit face, then "Locked"), how it works, six recorded previews from the Mac renderer, supported agents, phone & web, download. |
 | `/app` | Dashboard (signed in). Mac switcher (each Mac separate), live status card (mode, since, lid angle, counts, online; the Mac's own face runs in the card while it's in Silicon Mode), questions with answer buttons / free text, agents, live tail, and the 24-hour × day heatmap with streaks. `/app?demo` shows the same with sample data and fake liveness. |
 | `/auth/callback` | Web sign-in completion (cookie or token mode, see below). |
 | `/auth/mac`, `/auth/ios`, `/auth/android`, `/auth/app` | Native sign-in bounce pages: forward `#access_token=…` (or `?error=…`) to `ai.tos.mode://auth/callback`, strip it from history, show an "Open Silicon Mode" button. Plain static HTML in `public/auth/` + `bounce.js`/`bounce.css`; no inline script, no third-party code; served `no-store`, `no-referrer`, `default-src 'none'` CSP. |
-| `/download` | Placeholder until the notarized build ships. |
+| `/download` | Current signed and notarized Mac DMG, size and SHA-256. |
 
 ## Develop
 
@@ -52,7 +52,8 @@ lib/realtime.ts    one socket: devices, device_status (all Macs) + agent_session
 lib/store.ts       reducer; per-Mac isolation; "answered elsewhere" logic; counts; online
 lib/heatmap.ts     24 × N grid, levels, streaks, skipped days, busiest hour
 lib/demo.ts        sample data for /app?demo
-components/faces/  canvas renderings of the five faces (bounce, orbit, chomp, clock, desk)
+components/faces/  canvas illustrations driven by live dashboard sessions
+public/faces/      silent Mac previews of the six faces with sample sessions
 components/landing, components/dashboard, app/*
 ```
 
@@ -133,4 +134,3 @@ Builds locally and uploads Vercel's prebuilt output (`vercel pull` → `vercel b
 - Android App Links / iOS Universal Links: add `public/.well-known/assetlinks.json` and
   `apple-app-site-association` once the package name / team + bundle ids are final (then `/auth/app`
   opens the app directly, no custom scheme).
-- Real download link on `/download` when the notarized DMG exists.

@@ -8,7 +8,7 @@ import SiliconModeKit
 @MainActor
 enum SettingsSnapshots {
     /// Opens the inline PIN editor in the Unlock pane snapshot.
-    static var unlockFlowOpen = false
+    static var unlockFlowOpen: PinEditor.Purpose?
 
     static var items: [SnapshotItem] {
         var out: [SnapshotItem] = []
@@ -29,8 +29,9 @@ enum SettingsSnapshots {
             settings("settings-\(pane.rawValue)-tall", pane, dark: false, height: 1400)
         }
         settings("settings-mode-below", .mode, dark: false) { SettingsRender.previewAngle = 58 }
-        settings("settings-unlock-flow", .unlock, dark: false, height: 900) { unlockFlowOpen = true }
-        settings("settings-unlock-flow-dark", .unlock, dark: true, height: 900) { unlockFlowOpen = true }
+        settings("settings-unlock-flow", .unlock, dark: false, height: 900) { unlockFlowOpen = .pin }
+        settings("settings-unlock-flow-dark", .unlock, dark: true, height: 900) { unlockFlowOpen = .pin }
+        settings("settings-recovery", .unlock, dark: false, height: 820) { unlockFlowOpen = .recovery }
         settings("settings-account-signedin", .account, dark: false) { SettingsRender.previewSignedIn = true }
         settings("settings-agents-dark-tall", .agents, dark: true, height: 1000)
 
@@ -59,7 +60,7 @@ enum SettingsSnapshots {
         settings("settings-agents-hooks", .agents, dark: false, height: 900) {
             SettingsRender.previewHookStatuses = ["claude-code": .installed, "codex": .notInstalled]
         }
-        out.append(SnapshotItem(id: "onboarding-5-hooks", size: OnboardingView.size, dark: false, view: {
+        out.append(SnapshotItem(id: "onboarding-6-hooks", size: OnboardingView.size, dark: false, view: {
             resetPreview()
             SettingsRender.previewHookStatuses = ["claude-code": .installed, "codex": .notInstalled]
             return AnyView(OnboardingView(step: .agents, hosted: true))
@@ -84,12 +85,12 @@ enum SettingsSnapshots {
             SettingsRender.previewPinSet = true
             return AnyView(OnboardingView(step: .pin, hosted: true))
         }))
-        out.append(SnapshotItem(id: "onboarding-4-unavailable", size: OnboardingView.size, dark: false, view: {
+        out.append(SnapshotItem(id: "onboarding-5-unavailable", size: OnboardingView.size, dark: false, view: {
             resetPreview()
             SettingsRender.previewBiometrics = false
             return AnyView(OnboardingView(step: .touchID, hosted: true))
         }))
-        out.append(SnapshotItem(id: "onboarding-7-signedin", size: OnboardingView.size, dark: true, view: {
+        out.append(SnapshotItem(id: "onboarding-8-signedin", size: OnboardingView.size, dark: true, view: {
             resetPreview()
             SettingsRender.previewSignedIn = true
             return AnyView(OnboardingView(step: .account, hosted: true))
@@ -188,7 +189,7 @@ enum SettingsSnapshots {
         SettingsRender.previewFurnitureHidden = false
         SettingsRender.previewCapture = nil
         SettingsRender.previewGaugeDragging = false
-        unlockFlowOpen = false
+        unlockFlowOpen = nil
     }
 
     /// Every kind placed, with options (fixed ids: snapshots never touch the user's settings).

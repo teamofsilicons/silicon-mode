@@ -1,8 +1,7 @@
 "use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Lock, RotateCcw } from "lucide-react";
-import { FaceCanvas } from "@/components/faces/FaceCanvas";
-import type { FaceAgent } from "@/components/faces/draw";
+import { FacePreview } from "./FacePreview";
 import styles from "./LaptopHero.module.css";
 
 type Phase = "open" | "tilt" | "stable" | "countdown" | "bloom" | "face" | "locked";
@@ -12,13 +11,6 @@ const MODE = 62;
 const THRESHOLD = 75;
 // Timeline (seconds). The countdown shows the default 5 s at 0.6 s per tick so the story fits a glance.
 const T = { tiltStart: 0.9, tiltEnd: 2.6, stableEnd: 3.1, countEnd: 6.1, bloomEnd: 7.2, lock: 12.5 };
-
-const AGENTS: FaceAgent[] = [
-  { color: "#D97757", mono: "C", state: "working" },
-  { color: "#10A37F", mono: "Cx", state: "waiting" },
-  { color: "#8B5CF6", mono: "π", state: "working" },
-  { color: "#6E6E6E", mono: "oc", state: "finished" },
-];
 
 const STEPS: { id: Phase[]; label: string }[] = [
   { id: ["open", "tilt", "stable"], label: "Tilt below 75°" },
@@ -141,14 +133,7 @@ export function LaptopHero() {
                 </div>
                 <span className={styles.dont}>Do not enter Silicon Mode</span>
                 <div className={styles.face}>
-                  <FaceCanvas
-                    face="orbit"
-                    agents={AGENTS}
-                    status="2 working · 1 needs you · 1 finished"
-                    paused={!faceOn || !visible}
-                    className={styles.faceCanvas}
-                    label="The Orbit face: four agents circling a glowing core"
-                  />
+                  <FacePreview face="orbit" paused={!faceOn || !visible} className={styles.faceCanvas} />
                 </div>
                 <div className={styles.wave} aria-hidden="true" />
                 <span className={styles.locked}>
@@ -224,8 +209,7 @@ function Desktop() {
         <div className={styles.term}>
           <p><b style={{ color: "#D97757" }}>claude</b> editing src/middleware/auth.ts</p>
           <p><b style={{ color: "#10A37F" }}>codex</b> npm test -- checkout.spec.ts</p>
-          <p><b style={{ color: "#8B5CF6" }}>pi</b> summarizing 14 review comments</p>
-          <p><b style={{ color: "#9a9a9a" }}>opencode</b> ✓ migration written</p>
+          <p><b style={{ color: "#8B5CF6" }}>antigravity</b> migrating settings</p>
           <p className={styles.cursorLine}>
             <span className={styles.cursor} />
           </p>
@@ -234,7 +218,7 @@ function Desktop() {
       <div className={styles.note}>
         <span className={styles.noteIcon} />
         <span>
-          <b>4 agents running</b>
+          <b>3 agents running</b>
           <br />
           Close the lid halfway to step away.
         </span>

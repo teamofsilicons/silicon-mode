@@ -125,7 +125,7 @@ final class AppModel {
     @ObservationIgnored private var agentTask: Task<Void, Never>?
     @ObservationIgnored private var started = false
 
-    var needsOnboarding: Bool { !pinVault.isSet }
+    var needsOnboarding: Bool { !pinVault.mayBeSet }
 
     private init() {
         let s = settingsStore.load()
@@ -222,10 +222,26 @@ final class AppModel {
         let reading = simulatedAngle ?? lid.angle
         publishAngle(reading, now: now)
 
-        let events = engine.update(now: now, angle: reading, agentsRunning: runningAgents)
+        let idle = inputIdleTime(now: now)
+        let events = engine.update(now: now, angle: reading, agentsRunning: runningAgents, idleSeconds: idle)
         // Publish the new state first: effects (hold policy, cloud status, overlay) read it.
         syncFromEngine(now: now)
         apply(events)
+    }
+
+    // Quartz reports elapsed time only. Sample once a second until the countdown, then on
+    // each tick so even input at the very end cancels. No event tap or keystroke capture.
+    @ObservationIgnored private var idleSample: (time: Double, seconds: Double)?
+    private func inputIdleTime(now: Double) -> Double? {
+        guard settings.autoEnterEnabled, settings.entryTriggers.inactivityEnabled, !isActive,
+              runningAgents > 0, autoPausedUntil == nil else { idleSample = nil; return nil }
+        if case .countdown(_, _, .tilt) = phase { return nil }
+        if !phase.isCountdown, let sample = idleSample, now - sample.time < 1 { return sample.seconds }
+        // kCGAnyInputEventType isn't imported by Swift.
+        guard let anyInput = CGEventType(rawValue: UInt32.max) else { return nil }
+        let seconds = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput)
+        idleSample = (now, seconds)
+        return seconds
     }
 
     /// The engine gets every raw sample; the UI gets a steadied, whole-degree angle. The sensor
@@ -283,6 +299,14 @@ final class AppModel {
     /// A PIN existed (or couldn't be ruled out) when Silicon Mode was entered.
     private(set) var pinRequiredForSession = false
 
+    /// Accept a fresh PIN check or the receipt for the PIN the user just saved.
+    @discardableResult
+    func unlock(verified proof: PinVault.Authorization) -> Bool {
+        guard isLocked, unlockPresented, pinVault.acceptsForUnlock(proof) else { return false }
+        handle(.unlocked)
+        return true
+    }
+
     /// Called by the Touch ID UI after a successful LocalAuthentication evaluation.
     func unlockedWithBiometrics() { handle(.unlocked) }
 
@@ -298,8 +322,7 @@ final class AppModel {
     }
 
     /// "Set with your lid…" asks people to move the lid on purpose. While any capture holds it,
-    /// auto-entry (and a running countdown) stays off; after the last one lets go, the engine keeps
-    /// it off until the lid is back up past the threshold.
+    /// auto-entry stays off. Once released, only tilt waits for the lid to rise again.
     @ObservationIgnored private var autoEntryHolders: Set<String> = []
     func holdAutoEntry(_ hold: Bool, by holder: String) {
         let wasHeld = !autoEntryHolders.isEmpty

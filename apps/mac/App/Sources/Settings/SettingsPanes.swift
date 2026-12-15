@@ -31,7 +31,22 @@ struct SettingsGeneralPane: View {
                 SettingsDivider(inset: 54)
                 SettingsRow(icon: "speaker.wave.2", title: "Interface sounds",
                             detail: "Soft cues for the countdown, entering, unlocking and new questions.") {
-                    Toggle("Interface sounds", isOn: $model.settings.uiSoundsEnabled).settingsSwitch()
+                    HStack(spacing: 12) {
+                        if model.settings.uiSoundsEnabled {
+                            Menu("Preview") {
+                                Button("Countdown") { model.sounds.play(.countdownStart) }
+                                Button("Tick") { model.sounds.playTick(remaining: 1) }
+                                Button("Enter") { model.sounds.play(.enter) }
+                                Button("Dismiss") { model.sounds.play(.dismiss) }
+                                Button("Question") { model.sounds.play(.question) }
+                                Button("Key press") { model.sounds.play(.keypress) }
+                                Button("Incorrect PIN") { model.sounds.play(.wrongPin) }
+                                Button("Unlock") { model.sounds.play(.unlock) }
+                            }
+                            .fixedSize()
+                        }
+                        Toggle("Interface sounds", isOn: $model.settings.uiSoundsEnabled).settingsSwitch()
+                    }
                 }
             }
 
@@ -56,7 +71,7 @@ struct SettingsGeneralPane: View {
             SettingsSectionLabel(text: "Help")
             SettingsCard {
                 SettingsRow(icon: "sparkles.rectangle.stack", title: "Welcome tour",
-                            detail: "Walk through setup again: lid angle, PIN, Touch ID, agents and faces.") {
+                            detail: "Revisit triggers, your PIN, recovery, Touch ID, agents and faces.") {
                     Button("Show tour") { OnboardingPresenter.present() }.settingsButton(.secondary)
                 }
             }
@@ -88,41 +103,51 @@ struct SettingsModePane: View {
     var body: some View {
         @Bindable var model = model
         VStack(alignment: .leading, spacing: 16) {
-            SettingsCard {
-                SettingsTriggerPicker()
-            }
-
             SettingsSectionLabel(text: "Entering")
             SettingsCard {
                 SettingsRow(icon: "wand.and.sparkles", title: "Enter automatically",
-                            detail: "Start Silicon Mode when the lid tilts below \(SettingsFormat.degrees(model.settings.thresholdAngle)) and holds steady.") {
+                            detail: "You can always enter from the menu bar.") {
                     Toggle("Enter automatically", isOn: $model.settings.autoEnterEnabled).settingsSwitch()
                 }
                 SettingsDivider(inset: 54)
-                SettingsRow(icon: "cpu", title: "Only while agents are running",
-                            detail: "No agents working? Your Mac behaves like a normal half-closed laptop.") {
-                    Toggle("Only while agents are running", isOn: $model.settings.requireAgentsRunning).settingsSwitch()
+                SettingsRow(icon: "clock", title: "Start the countdown",
+                            detail: triggerDescription) {
+                    SettingsSegmented(options: [(.both, "Either"), (.tilt, "Lid tilt"), (.inactivity, "Inactivity")],
+                                      selection: $model.settings.entryTriggers)
+                        .accessibilityLabel("Automatic entry triggers")
                 }
                 SettingsDivider(inset: 54)
                 SettingsSliderRow(icon: "timer", title: "Countdown",
                                   detail: "Time to say \u{201C}Do not enter\u{201D} before the face appears.",
                                   value: $model.settings.countdownSeconds, range: 0...30, step: 1,
                                   format: { SettingsFormat.duration($0, zero: "Instant") })
-                SettingsDivider(inset: 54)
-                SettingsSliderRow(icon: "arrow.uturn.up", title: "Re-arm after",
-                                  detail: "After you leave or decline, the lid must stay up this long before auto-entry works again.",
-                                  value: $model.settings.rearmSeconds, range: 0...600, step: 5,
-                                  format: { SettingsFormat.duration($0, zero: "Immediately") })
                 if model.settings.autoEnterEnabled {
                     SettingsDivider(inset: 54)
                     pauseRow
                 }
             }
 
+            if model.settings.entryTriggers.tiltEnabled {
+                SettingsSectionLabel(text: "Lid tilt")
+                SettingsCard {
+                    SettingsTriggerPicker()
+                    SettingsDivider(inset: 0)
+                    SettingsRow(icon: "cpu", title: "Require running agents for lid tilt",
+                                detail: "Turn off to start with a tilt even when no agents are running.") {
+                        Toggle("Require agents for lid tilt", isOn: $model.settings.requireAgentsRunning).settingsSwitch()
+                    }
+                    SettingsDivider(inset: 54)
+                    SettingsSliderRow(icon: "arrow.uturn.up", title: "Re-arm after",
+                                      detail: "After you leave or decline, keep the lid up this long to use tilt again.",
+                                      value: $model.settings.rearmSeconds, range: 0...600, step: 5,
+                                      format: { SettingsFormat.duration($0, zero: "Immediately") })
+                }
+            }
+
             SettingsSectionLabel(text: "Inside Silicon Mode")
             SettingsCard {
                 SettingsSliderRow(icon: "hourglass", title: "Grace period",
-                                  detail: "For this long you can turn Silicon Mode off without your PIN, and lifting the lid ends it. Then it locks.",
+                                  detail: "Turn off without a PIN during this time. If you entered by tilting, lifting the lid also ends it.",
                                   value: $model.settings.graceSeconds, range: 0...600, step: 5,
                                   format: { SettingsFormat.duration($0, zero: "Lock at once") })
                 SettingsDivider(inset: 54)
@@ -131,6 +156,15 @@ struct SettingsModePane: View {
                     Toggle("Keep your Mac awake", isOn: $model.settings.caffeinate).settingsSwitch()
                 }
             }
+        }
+    }
+
+    private var triggerDescription: String {
+        let angle = SettingsFormat.degrees(model.settings.thresholdAngle)
+        switch model.settings.entryTriggers {
+        case .both: return "Tilt below \(angle) or leave your Mac idle for 3 minutes while agents run. Any input cancels the idle countdown."
+        case .tilt: return "Tilt below \(angle) and hold the lid steady."
+        case .inactivity: return "After 3 minutes without input while agents run. Move the pointer or type to cancel."
         }
     }
 
@@ -177,7 +211,7 @@ struct SettingsDebugPane: View {
                     stateRow("Phase", phaseText)
                     stateRow("Lid angle", (SettingsRender.previewAngle ?? model.angle).map(SettingsFormat.degrees) ?? "—",
                              extra: simulating ? "simulated" : sensorText)
-                    stateRow("Auto-entry", model.armed ? "Armed" : "Re-arming", extra: model.rearmRemaining.map { "\(Int($0)) s" })
+                    stateRow("Lid trigger", model.armed ? "Armed" : "Re-arming", extra: model.rearmRemaining.map { "\(Int($0)) s" })
                     stateRow("Countdown", model.countdownRemaining.map { String(format: "%.1f s", $0) } ?? "—")
                     stateRow("Grace", model.graceRemaining.map { "\(Int($0)) s" } ?? "—")
                     stateRow("Agents", "\(model.counts.running) running", extra: "\(model.counts.needsYou) need you · \(model.counts.finished) finished · \(model.counts.total) total")
@@ -327,9 +361,10 @@ struct SettingsDebugPane: View {
     private func whyNoEntry() -> String {
         if !model.settings.autoEnterEnabled { return "Automatic entry is off (Silicon Mode → Enter automatically)." }
         if model.autoPausedUntil != nil { return "Auto-entry is paused. Resume it under Silicon Mode." }
-        if !model.armed { return "Auto-entry is re-arming: the lid has to stay up for the re-arm time first." }
+        if !model.settings.entryTriggers.tiltEnabled { return "Turn on lid tilt under Silicon Mode to test this countdown." }
+        if !model.armed { return "Keep the lid up until the tilt trigger re-arms." }
         if model.settings.requireAgentsRunning && model.runningAgents == 0 {
-            return "No agents are running, and \u{201C}Only while agents are running\u{201D} is on."
+            return "Lid tilt requires a running agent with your current settings."
         }
         return "The countdown didn't start. The angle may not have settled yet. Try again."
     }

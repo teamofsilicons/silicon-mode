@@ -295,7 +295,7 @@ struct SettingsTriggerPicker: View {
     }
 
     private func zoneDetail(_ live: Double?, _ t: Double) -> String {
-        guard let a = live else { return "The lid sensor isn't reporting. Use \u{2303}\u{2325}S to enter instead." }
+        guard let a = live else { return "No lid sensor. Inactivity and manual entry work without one." }
         return a < t
             ? "Your lid is at \(SettingsFormat.degrees(a)), inside the Silicon Mode zone."
             : "Your lid is at \(SettingsFormat.degrees(a)). Tilt it below \(SettingsFormat.degrees(t)) to start."

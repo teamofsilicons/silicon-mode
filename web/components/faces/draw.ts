@@ -1,7 +1,4 @@
-// Canvas renderings of the five built-in Silicon Mode faces (the Mac's FaceRegistry:
-// bounce, orbit, chomp, clock, desk). Every frame is a pure function of time `t` (seconds), so
-// a face can be paused, scrubbed, or drawn once for reduced motion.
-
+// Live dashboard illustrations driven by the sessions on the reporting Mac.
 export type FaceId = "bounce" | "orbit" | "chomp" | "clock" | "desk";
 
 export interface FaceAgent {
@@ -20,14 +17,6 @@ export interface FaceScene {
   /** 0–1, for the entry bloom. */
   intro?: number;
 }
-
-export const FACES: { id: FaceId; name: string; summary: string }[] = [
-  { id: "bounce", name: "Bounce", summary: "Agents drift and ricochet off the edges of your screen." },
-  { id: "orbit", name: "Orbit", summary: "Your agents orbit a glowing core; the busier, the faster." },
-  { id: "chomp", name: "Chomp", summary: "A hungry little chip eats through every event your agents emit." },
-  { id: "clock", name: "Clock", summary: "A big, calm clock with your agents' pulse underneath." },
-  { id: "desk", name: "Desk", summary: "Silly the silicon mascot works away at a desk full of screens." },
-];
 
 const NIGHT = "#0b0b0d";
 const LAV = "#cbbaeb";

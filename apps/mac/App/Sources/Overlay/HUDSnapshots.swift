@@ -66,6 +66,7 @@ enum HUDSnapshots {
             piece("furniture.system.short", .system, .bottomTrailing, [], size: CGSize(width: 760, height: 320),
                   options: [FurnitureOptions.System.battery: .bool(false), FurnitureOptions.System.network: .bool(false)]),
 
+            unlock("unlock.recovery", .init(recovering: true)),
             unlock("unlock.pin", .init(digits: 3)),
             unlock("unlock.empty", .init(digits: 0)),
             unlock("unlock.wrong", .init(digits: 6, status: .wrong(attemptsLeft: 3))),
@@ -191,7 +192,7 @@ enum HUDSample {
                                            .init(id: "onboarding", label: "Onboarding", detail: "Hero art needs new assets"),
                                            .init(id: "menubar", label: "Menu bar", detail: "Smallest change, highest visibility")],
                                  allowsFreeText: true, multiSelect: true, createdAt: now.addingTimeInterval(-40))
-        let edit = AgentQuestion(id: "q-edit", sessionID: "gemini:s7", provider: "gemini", kind: .permission,
+        let edit = AgentQuestion(id: "q-edit", sessionID: "antigravity-cli:s7", provider: "antigravity-cli", kind: .permission,
                                  title: "Edit file", detail: "~/code/infra/terraform/prod/main.tf",
                                  options: [.init(id: "yes", label: "Yes", style: .primary),
                                            .init(id: "no", label: "No, tell it what to do", style: .neutral)],
@@ -219,7 +220,7 @@ enum HUDSample {
             AgentSession(provider: "codex", nativeID: "s6", title: "Upgrade to Swift 6", cwd: "/Users/you/code/mac",
                          state: .error, startedAt: now.addingTimeInterval(-5200), updatedAt: now.addingTimeInterval(-800),
                          recentEvents: [ev("error: sending 'self' risks causing data races", .error, 800)]),
-            AgentSession(provider: "gemini", nativeID: "s7", title: "Tighten prod IAM policies", cwd: "/Users/you/code/infra",
+            AgentSession(provider: "antigravity-cli", nativeID: "s7", title: "Tighten prod IAM policies", cwd: "/Users/you/code/infra",
                          state: .needsYou, startedAt: now.addingTimeInterval(-640), updatedAt: now.addingTimeInterval(-20),
                          recentEvents: [ev("Tighten the prod IAM policies to least privilege", .user, 630), ev("Wants to edit terraform/prod/main.tf", .permission, 20)],
                          pendingQuestions: [edit]),

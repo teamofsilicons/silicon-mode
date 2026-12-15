@@ -131,7 +131,7 @@ private struct CountdownNumber: View {
             .animation(digit < Self.digit(duration) ? digitAnimation : nil, value: digit)
             .onChange(of: digit) { old, new in
                 guard new < old, preview == nil, visible, model.settings.uiSoundsEnabled else { return }
-                model.sounds.play(.tick)
+                model.sounds.playTick(remaining: new)
             }
         }
         .accessibilityElement(children: .combine)
@@ -151,7 +151,7 @@ private struct CountdownNumber: View {
 
     private func timing(now: Date) -> (Double, Double) {
         if let p = preview { return (p.remaining, p.duration) }
-        if case .countdown(let start, let duration) = model.phase {
+        if case .countdown(let start, let duration, _) = model.phase {
             // Same clock as the engine (MonotonicClock): mixing in systemUptime, which stops during
             // sleep, made "remaining" 5 s + all sleep since boot (shown as "1,0…").
             return (min(duration, max(0, duration - (MonotonicClock.now() - start))), duration)

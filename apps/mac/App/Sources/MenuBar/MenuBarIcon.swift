@@ -148,7 +148,7 @@ struct MenuBarGlyph: Equatable, Sendable {
         case .idle:
             g.lid = real
             g.pause = (model.autoPausedUntil != nil || !model.settings.autoEnterEnabled) ? 1 : 0
-        case .countdown(_, let duration):
+        case .countdown(_, let duration, _):
             let remaining = model.countdownRemaining ?? duration
             let p = duration > 0 ? min(1, max(0, 1 - remaining / duration)) : 1
             let eased = p * p * (3 - 2 * p)

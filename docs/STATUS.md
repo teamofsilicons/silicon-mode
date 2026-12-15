@@ -1,4 +1,4 @@
-# Silicon Mode — status (2026-11-28, Mac app 0.1.5)
+# Silicon Mode — status (2026-12-15, Mac app 0.1.6)
 
 ## What exists
 
@@ -17,7 +17,7 @@
 1. Open the DMG from `dist/` (or https://mode.teamofsilicons.com/download), drag to Applications, open.
 2. Onboarding: set a 6-digit PIN, optionally Touch ID, connect agents (installs Claude Code / Codex hooks
    into your config — with a backup, reversible from Settings → Agents), pick a face.
-3. Tilt the lid below 75° while an agent works → 5 s countdown → Silicon Mode. ⌃⌥S enters right away.
+3. While an agent works, tilt the lid below 75° or leave the Mac idle for three minutes. The default countdown lasts five seconds. ⌃⌥S enters right away.
 4. Menu bar icon → agents, questions you can answer, pause, Stats, Settings.
 5. Settings → Account → sign in to sync to the phone/web apps.
 
@@ -36,6 +36,14 @@
 - Cloud sync: device, status, sessions, tail events, questions, usage buckets.
 - Adversarial review: 42 confirmed findings across lock, hooks, providers, sync, crash-safety, web and
   mobile — all fixed (see `docs/review/*.md`); 141 Kit unit tests, web 27 tests.
+
+## 0.1.6 (Mac)
+
+- Koi, Embers, Night Shift, Bounce, Desk and Orbit render in Metal. Existing Clock, Chomp and frame rate preferences still work. See [Face rendering](FACE-RENDERING.md) for the preview and motion tests.
+- With an agent working, Silicon Mode can start after three minutes of inactivity. Choose lid tilt, inactivity or both in Settings. Typing or moving the pointer cancels an inactivity countdown.
+- Change a forgotten PIN with Touch ID or a recovery phrase set up in advance. Settings → Unlock manages both options.
+- New sounds for entry, the countdown, questions, PIN input, unlocking and alarms. The previews include the updated Antigravity mark.
+- The universal Mac app and DMG are signed and notarized. All 263 Mac tests and 27 web tests passed. All six faces rendered from the packaged app.
 
 ## 0.1.5 (Mac)
 

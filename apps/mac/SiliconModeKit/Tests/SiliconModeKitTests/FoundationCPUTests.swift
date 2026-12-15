@@ -98,6 +98,15 @@ import Foundation
         try await Task.sleep(for: .milliseconds(50))
         #expect(!sampler.isRunning)
     }
+
+    @Test func discardSamplerBeforeActivation() async throws {
+        for _ in 0..<32 {
+            let sampler = SystemActivitySampler { _ in Issue.record("A discarded sampler delivered a reading") }
+            sampler.start()
+            sampler.stop()
+        }
+        try await Task.sleep(for: .milliseconds(550))
+    }
 }
 
 @Suite struct SnapshotEqualityTests {

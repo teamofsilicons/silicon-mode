@@ -586,7 +586,7 @@ struct SettingsModeStatus {
         case .idle:
             if !model.settings.autoEnterEnabled { title = "Auto-entry off"; color = Theme.textMuted; live = false }
             else if model.autoPausedUntil != nil { title = "Paused"; color = Theme.textMuted; live = false }
-            else if !model.armed { title = "Re-arming"; color = Theme.textMuted; live = false }
+            else if !model.armed && !model.settings.entryTriggers.inactivityEnabled { title = "Re-arming"; color = Theme.textMuted; live = false }
             else { title = "Ready"; color = Theme.success; live = true }
         }
     }

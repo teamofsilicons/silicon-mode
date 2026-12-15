@@ -17,6 +17,11 @@ the trademark still belongs to its owner.
 
 Fetched 2026-11-26.
 
+Rechecked on 2026-12-15. Thirty of the 32 SVGs matched their source files after trimming
+whitespace. Both paths in Junie's inline logo matched. Letta's site declined the request,
+so its existing artwork remains. The three raster-derived marks below retain their hand-fitted
+paths. The renderer uses the bundled artwork offline.
+
 | Provider id(s) | File here | Source | Licence / notes | Shown as |
 |---|---|---|---|---|
 | `claude-code` | `claude-code.svg` | https://claude.com/icon.svg | Anthropic trademark | Ivory spark on Claude orange, as on the Claude app icon (App Store artwork) |
@@ -25,8 +30,8 @@ Fetched 2026-11-26.
 | `pi` | `pi.svg` | https://pi.dev/logo-auto.svg (pi.dev "Download SVG") | pi project (repo earendil-works/pi, MIT) | Three-colour pixel "pi" on near-black, like the pi app icon |
 | `hermes` | `hermes-agent.svg` | https://github.com/NousResearch/hermes-agent `assets/icon-master.svg` (also the site favicon) | Repo MIT; Nous Research trademark | App-icon portrait on white |
 | `openclaw` | `openclaw.svg` | https://openclaw.ai/favicon.svg | Repo openclaw/openclaw MIT; OpenClaw trademark | Current site mascot (dark eyes, grey highlights, not the older cyan/green eyes) on a dark disc |
-| `antigravity`, `antigravity-ide`, `antigravity-cli` | `antigravity.svg` | https://antigravity.google/favicon.svg | Google trademark | The favicon's arch on its white disc. Its colour comes from blurred ellipses under a mask, which the app draws as a MeshGradient sampled from that field (see `generate.py`) |
-| `gemini-cli` | `geminicli-color.svg` | https://github.com/lobehub/lobe-icons (`@lobehub/icons-static-svg` 1.106.0, `geminicli-color.svg`) | lobe-icons MIT; it matches the official icon in google-gemini/gemini-cli `packages/vscode-ide-companion/assets/icon.png` and https://geminicli.com/icon.png (raster only). Google trademark | Gradient chevron on the dark face, the gradient frame drawn as the ring |
+| `antigravity`, `antigravity-ide`, `antigravity-cli` | `antigravity.svg` | [Official press icon](https://antigravity.google/assets/image/brand/antigravity-icon__full-color.svg) | Google trademark | Full-color arch from the [press kit](https://antigravity.google/press/) on white. Updated 2026-12-15. A 9 × 9 mesh reproduces the filtered color field inside the vector path. |
+| `gemini-cli` (legacy sessions only) | `geminicli-color.svg` | https://github.com/lobehub/lobe-icons (`@lobehub/icons-static-svg` 1.106.0, `geminicli-color.svg`) | lobe-icons MIT; it matches the official icon in google-gemini/gemini-cli `packages/vscode-ide-companion/assets/icon.png` and https://geminicli.com/icon.png (raster only). Google trademark | Gradient chevron on the dark face, the gradient frame drawn as the ring |
 | `jules` | `jules.svg` | https://jules.google/favicon.svg | Google trademark | White octopus on Jules purple (from https://jules.google/og-image.png) |
 | `grok` | `grok.svg` | https://grok.com/images/favicon.svg | xAI trademark | White mark on black (the Grok app icon) |
 | `cursor` | `cursor.svg` | https://cursor.com/marketing-static/favicon.svg (brand page https://cursor.com/brand) | Anysphere trademark | Cube on Cursor's near-black |

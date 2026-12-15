@@ -937,22 +937,25 @@ def codebuff_layers():
     return [layer(segs, solid('FFFFFF'), note='codebuff-star'), layer(bar, solid('FFFFFF'), note='codebuff-bar')]
 
 
-# The favicon colours its arch with ten blurred ellipses under a mask. That field was rendered without
-# the mask (librsvg, 544 px) and sampled on a 6x6 grid over the arch bounds (7x7 px average per point);
-# SwiftUI draws it back as a MeshGradient clipped to the arch.
+# The press SVG has eleven filtered layers clipped to the blue arch. Sample the field over
+# #3186FF with the mask disabled (librsvg at 720 px, 7x7 mean at a 9x9 grid of points
+# spanning the path bounds). SwiftUI clips the interpolated mesh to the original vector.
 ANTIGRAVITY_MESH = [
-    '8FCE53', 'D6D93B', 'EAB027', 'F5563B', 'FC423D', 'FB413D',
-    '9AD751', 'AFD554', '86A77A', 'BF696B', 'F44745', 'FB413E',
-    '5BC761', '5EB78B', '3D91D7', '5B80D8', 'AF6999', 'DC5366',
-    '21AA94', '3194D8', '3287FC', '3887FD', '5C8AF0', '8285D8',
-    '2593D6', '2F88F9', '3187FF', '3186FF', '3A89FE', '4B8BFA',
-    '2F88F9', '3186FF', '3186FF', '3186FF', '3286FF', '3486FE',
+    '88CE54', 'BED944', 'CAD43A', 'D7BA2D', 'E98133', 'F4503E', 'FA443E', 'FB433E', 'F44544',
+    '9AD651', 'C5DE4B', 'B7D349', 'AAB74D', 'BE8754', 'E35A4B', 'F74641', 'FB423E', 'F64442',
+    '91D553', 'ACD952', '8CC962', '6AAD84', '778C95', 'AF6A7D', 'DF515A', 'F34647', 'F34547',
+    '67CA5F', '74C86A', '5AB48E', '409BBF', '448AD6', '6F7BC5', 'A86A9B', 'CF5974', 'DC5264',
+    '35B976', '40B092', '3A9EC2', '348EE9', '3687F6', '4786F1', '6F82DC', '967ABF', 'A770A9',
+    '1EA89A', '299CBF', '308FE7', '3187FA', '3286FE', '3987FD', '4B8AF8', '668BEE', '7589E4',
+    '1F98C4', '288FE2', '2F88F8', '3186FF', '3185FF', '3388FF', '3A89FE', '478BFC', '528CF8',
+    '298EE6', '2E89F5', '3086FD', '3186FF', '3186FF', '3286FF', '3387FF', '3888FE', '3D88FC',
+    '2E89F7', '3087FC', '3186FE', '3186FF', '3186FF', '3186FF', '3285FF', '3286FF', '3486FE',
 ]
 
 
 def antigravity_mesh(arch_layer):
     b = S.seg_bbox(arch_layer['segs'])
-    return {'type': 'mesh', 'cols': 6, 'rows': 6, 'colors': ANTIGRAVITY_MESH,
+    return {'type': 'mesh', 'cols': 9, 'rows': 9, 'colors': ANTIGRAVITY_MESH,
             'rect': (b[0], b[1], b[2] - b[0], b[3] - b[1])}
 
 
@@ -1003,11 +1006,11 @@ def build():
     l = logo('openclaw.svg')
     brand('openclaw', solid('1A1C22'), place_fit(l, 0.78, dy=1.0), 'openclaw.ai/favicon.svg')
 
-    # Antigravity: the favicon arch on its white disc, colour field as a mesh gradient.
+    # Antigravity: the full-color press icon on white, colour field as a mesh gradient.
     l = logo('antigravity.svg')
-    arch = dict(l[1])
+    arch = dict(l[0])
     arch['fill'] = antigravity_mesh(arch)
-    brand('antigravity', solid('FFFFFF'), place_icon([arch], (3, 3, 130, 130)), 'antigravity.google/favicon.svg')
+    brand('antigravity', solid('FFFFFF'), place_icon([arch], (0, 0, 180, 180)), 'antigravity.google/press/ (full-color icon)')
 
     # Gemini CLI: chevron and gradient frame (as a ring) on the dark face colour.
     chev, grad = geminicli_layers()

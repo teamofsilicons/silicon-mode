@@ -319,8 +319,116 @@ struct Rig {
         let s = try JSONDecoder().decode(ModeSettings.self, from: json)
         #expect(s.thresholdAngle == 60)
         #expect(s.faceID == "orbit")
+        #expect(s.faceFrameRate == 60)
         #expect(s.countdownSeconds == 5)
+    }
+
+    @Test func retainedFaceAndEnergyPreference() throws {
+        var settings = ModeSettings()
+        settings.faceID = "chomp"
+        settings.faceFrameRate = 30
+        settings.faceOptions["orbit"] = ["tilt": .number(37), "trails": .bool(false)]
+        let data = try JSONEncoder().encode(settings)
+        let restored = try JSONDecoder().decode(ModeSettings.self, from: data).sanitized()
+        #expect(restored.faceFrameRate == 30)
+        #expect(restored.faceID == "chomp")
+        #expect(restored.faceOptions == settings.faceOptions)
     }
 }
 
 import Foundation
+
+@Suite struct InactivityTests {
+    @Test func startsAtThreeMinutesAndStaysOpenThroughGrace() {
+        var e = ModeEngine()
+        #expect(e.update(now: 179, angle: 110, agentsRunning: 1, idleSeconds: 179.99).isEmpty)
+        #expect(e.update(now: 180, angle: 110, agentsRunning: 1, idleSeconds: 180) == [.countdownStarted(duration: 5)])
+        e.update(now: 185, angle: 110, agentsRunning: 1, idleSeconds: 185)
+        #expect(e.phase.active?.trigger == .inactivity)
+        for i in 1...60 { e.update(now: 185 + Double(i), angle: 110, agentsRunning: 0, idleSeconds: 0) }
+        #expect(e.phase.active?.locked == true)
+        #expect(e.handle(.turnOff, now: 246).isEmpty)
+    }
+
+    @Test func cancellationBeforeEntryEvenOnTheLastTick() {
+        var settings = ModeSettings()
+        settings.requireAgentsRunning = false
+        var e = ModeEngine(settings: settings)
+        e.update(now: 10, angle: nil, agentsRunning: 0, idleSeconds: 400)
+        #expect(e.phase == .idle)
+        e.update(now: 11, angle: nil, agentsRunning: 1, idleSeconds: 401)
+        #expect(e.update(now: 16, angle: nil, agentsRunning: 1, idleSeconds: 0.1) == [.countdownCancelled(.inputResumed)])
+        e.update(now: 196, angle: nil, agentsRunning: 1, idleSeconds: 180)
+        #expect(e.update(now: 201, angle: nil, agentsRunning: 0, idleSeconds: 185) == [.countdownCancelled(.agentsStopped)])
+        e.update(now: 202, angle: nil, agentsRunning: 1, idleSeconds: 186)
+        e.settings.entryTriggers = .tilt
+        #expect(e.update(now: 207, angle: nil, agentsRunning: 1, idleSeconds: 191) == [.countdownCancelled(.disabled)])
+    }
+
+    @Test func noSensorAndNoImmediateRetriggerAfterDecliningOrExiting() {
+        var e = ModeEngine()
+        e.update(now: 200, angle: nil, agentsRunning: 1, idleSeconds: 200)
+        e.handle(.cancelCountdown, now: 201)
+        e.update(now: 380, angle: nil, agentsRunning: 1, idleSeconds: 380)
+        #expect(e.phase == .idle)
+        e.update(now: 381, angle: nil, agentsRunning: 1, idleSeconds: 381)
+        e.handle(.enterNow, now: 382)
+        #expect(e.phase.active?.trigger == .inactivity)
+        e.handle(.turnOff, now: 383)
+        e.update(now: 400, angle: nil, agentsRunning: 1, idleSeconds: 400)
+        #expect(e.phase == .idle)
+        e.settings.countdownSeconds = 0
+        e.update(now: 563, angle: nil, agentsRunning: 1, idleSeconds: 563)
+        #expect(e.phase.active?.trigger == .inactivity)
+    }
+
+    @Test func optOutPauseHoldAndSleep() throws {
+        var e = ModeEngine(settings: try JSONDecoder().decode(ModeSettings.self, from: Data(#"{"autoEnterEnabled":false}"#.utf8)))
+        #expect(e.settings.entryTriggers == .both)
+        e.update(now: 0, angle: 110, agentsRunning: 1, idleSeconds: 200)
+        #expect(e.phase == .idle)
+        e.settings.autoEnterEnabled = true
+        e.handle(.pauseAutoEntry(until: 5), now: 0)
+        e.update(now: 2, angle: 110, agentsRunning: 1, idleSeconds: 202)
+        #expect(e.phase == .idle)
+        e.handle(.holdAutoEntry(true), now: 3)
+        e.update(now: 10, angle: 110, agentsRunning: 1, idleSeconds: 210)
+        #expect(e.phase == .idle)
+        e.handle(.holdAutoEntry(false), now: 11)
+        e.update(now: 12, angle: 110, agentsRunning: 1, idleSeconds: 212)
+        #expect(e.handle(.systemWillSleep, now: 13) == [.countdownCancelled(.sleep)])
+        e.update(now: 15, angle: 110, agentsRunning: 1, idleSeconds: 215)
+        #expect(e.phase == .idle)
+        e.handle(.systemDidWake, now: 200)
+        e.update(now: 220, angle: 110, agentsRunning: 1, idleSeconds: 420)
+        #expect(e.phase == .idle)
+        e.update(now: 380, angle: 110, agentsRunning: 1, idleSeconds: 580)
+        #expect(e.phase.isCountdown)
+    }
+
+    @Test func losingTheLidSensorDuringCalibrationDoesNotDisableInactivity() {
+        var engine = ModeEngine()
+        engine.update(now: 0, angle: 90, agentsRunning: 1, idleSeconds: 0)
+        engine.handle(.holdAutoEntry(true), now: 1)
+        engine.update(now: 10, angle: nil, agentsRunning: 1, idleSeconds: 10)
+        engine.handle(.holdAutoEntry(false), now: 11)
+        engine.update(now: 180, angle: nil, agentsRunning: 1, idleSeconds: 180)
+        engine.update(now: 185, angle: nil, agentsRunning: 1, idleSeconds: 185)
+        #expect(engine.phase.active?.trigger == .inactivity)
+    }
+
+    @Test func triggersAreIndependent() throws {
+        var r = Rig { $0.entryTriggers = .inactivity }
+        r.hold(55, for: 10)
+        #expect(r.engine.phase == .idle)
+        r.engine.settings.entryTriggers = .tilt
+        #expect(try JSONDecoder().decode(ModeSettings.self, from: JSONEncoder().encode(r.engine.settings)).entryTriggers == .tilt)
+        r.engine.update(now: r.t + 1, angle: 110, agentsRunning: 2, idleSeconds: 300)
+        #expect(r.engine.phase == .idle)
+        r.t += 1
+        r.hold(55, for: 2)
+        #expect(r.engine.phase.isCountdown)
+        r.hold(55, for: 5)
+        #expect(r.engine.phase.active?.trigger == .tilt)
+    }
+}

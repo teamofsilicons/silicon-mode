@@ -234,15 +234,14 @@ struct FaceDescriptor: Identifiable {
 }
 
 enum FaceRegistry {
-    static let all: [FaceDescriptor] = [
-        BounceFace.descriptor,
-        OrbitFace.descriptor,
-        ChompFace.descriptor,
-        ClockFace.descriptor,
-        DeskFace.descriptor,
-    ]
+    static let all = SceneKind.allCases.map(\.descriptor)
 
-    static func face(_ id: String) -> FaceDescriptor { all.first { $0.id == id } ?? all[0] }
+    // Honor an existing installation's saved Clock or Chomp preference.
+    static func face(_ id: String) -> FaceDescriptor {
+        if id == "chomp" { return ChompFace.descriptor }
+        if id == "clock" { return ClockFace.descriptor }
+        return all.first { $0.id == id } ?? SceneKind.bounce.descriptor
+    }
 }
 
 /// Plausible sessions for previews, onboarding, and the "demo" mode.

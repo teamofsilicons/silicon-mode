@@ -29,6 +29,7 @@ struct UnlockView: View {
         var status: Status = .idle
         var biometrics = true
         var successStage = 0
+        var recovering = false
     }
 
     private let preview: Preview?
@@ -43,6 +44,8 @@ struct UnlockView: View {
     @State private var dissolving = false
     @State private var bio: UnlockBiometrics
     @State private var configured = false
+    @State private var hasRecovery = false
+    @State private var resetFlow: SettingsPinFlow?
     @FocusState private var focused: Bool
 
     init() {
@@ -62,6 +65,10 @@ struct UnlockView: View {
         _successStage = State(initialValue: p.successStage)
         _appeared = State(initialValue: true)
         _bio = State(initialValue: UnlockBiometrics(assumeAvailable: p.biometrics))
+        if p.recovering {
+            _hasRecovery = State(initialValue: true)
+            _resetFlow = State(initialValue: SettingsPinFlow(vault: PinVault(store: MemoryPinStore()), requireCurrent: true))
+        }
     }
 
     private static let length = PinVault.pinLength
@@ -79,7 +86,13 @@ struct UnlockView: View {
 
             // The card pops itself in: scale up from slightly below, sharpening. Only the card
             // moves; the full-screen scrim just fades (cheap to composite).
-            card
+            Group {
+                if let resetFlow {
+                    resetCard(resetFlow)
+                } else {
+                    card
+                }
+            }
                 .scaleEffect(dissolving ? 1.06 : (appeared ? 1 : 0.9))
                 .offset(y: dissolving || appeared ? 0 : 22)
                 .blur(radius: dissolving ? 14 : (appeared ? 0 : 8))
@@ -91,12 +104,40 @@ struct UnlockView: View {
         .focused($focused)
         .onKeyPress(phases: .down) { press in handleKey(press) }
         .onAppear(perform: configure)
-        .onDisappear { bio.cancel() }
+        .onDisappear { bio.cancel(); bio.onOutcome = nil; resetFlow?.cancel() }
         .task(id: throttleUntil) { await runThrottleClock() }
         .transition(.opacity)
     }
 
     // MARK: Card
+
+    private func resetCard(_ flow: SettingsPinFlow) -> some View {
+        VStack(spacing: 16) {
+            lockGlyph
+            PinEditor(flow: flow, purpose: .reset, hasRecovery: hasRecovery, touchAvailable: bio.isAvailable) {
+                closeReset()
+            }
+        }
+        .padding(30)
+        .frame(width: 396)
+        .background(Self.cardShape.fill(Theme.Night.background.opacity(0.8)))
+        .hudGlass(in: Self.cardShape)
+        .hudHairline(Self.cardShape)
+        .task(id: flow.stage) {
+            guard flow.stage == .done, preview == nil else { return }
+            try? await Task.sleep(for: .milliseconds(650))
+            guard !Task.isCancelled, resetFlow === flow else { return }
+            closeReset()
+        }
+    }
+
+    private func closeReset() {
+        if let flow = resetFlow, flow.stage == .done, let proof = flow.authorization,
+           model.unlock(verified: proof) { return }
+        resetFlow?.cancel()
+        resetFlow = nil
+        focused = true
+    }
 
     private var card: some View {
         VStack(spacing: 0) {
@@ -238,13 +279,15 @@ struct UnlockView: View {
             Button("Cancel", action: cancel)
                 .buttonStyle(UnlockLinkStyle(color: Theme.Night.muted))
             Spacer(minLength: 8)
-            if bio.isAvailable {
-                Button {
-                    switchMode(.touchID)
-                } label: {
-                    Text("\(Text("Forgot PIN?").foregroundStyle(Theme.Night.muted)) \(Text("Use Touch ID").foregroundStyle(Theme.Night.accent))")
+            if bio.isAvailable || hasRecovery {
+                Button("Forgot PIN?") {
+                    pin = ""
+                    status = .idle
+                    focused = false
+                    resetFlow = SettingsPinFlow(vault: model.pinVault, requireCurrent: true)
                 }
                 .buttonStyle(UnlockLinkStyle(color: Theme.Night.accent))
+                .disabled(status == .verifying || status == .success)
             }
         }
         .padding(.horizontal, 2)
@@ -406,7 +449,10 @@ struct UnlockView: View {
         configured = true
         focused = true
         guard preview == nil else { return }
-        if !HUDRender.isSnapshot { bio.refresh() }
+        if !HUDRender.isSnapshot {
+            bio.refresh()
+            hasRecovery = model.pinVault.hasRecovery
+        }
         bio.onOutcome = { outcome in handleBiometrics(outcome) }
         if model.settings.touchIDFirst, bio.isAvailable {
             mode = .touchID
@@ -466,34 +512,31 @@ struct UnlockView: View {
         }
     }
 
-    /// Verify off the main thread first, so a correct PIN can play its success morph before the
-    /// overlay goes away; then unlock through `model.unlock(pin:)` (which verifies again, ends
-    /// Silicon Mode and plays the sounds). Wrong / throttled results are reported from the
-    /// first check, so attempts are only counted once.
+    /// Derive the PIN hash off the main thread. Recheck the proof against the current
+    /// Keychain item after the success animation in case it changed during the transition.
     private func submit() {
         guard preview == nil else { return }
         let entered = pin
         status = .verifying
         let vault = model.pinVault
         Task { @MainActor in
-            // Let the sixth dot land before the (≈20 ms) key derivation.
+            // Let the sixth dot land before key derivation.
             try? await Task.sleep(for: .milliseconds(120))
-            let result = await Task.detached(priority: .userInitiated) { vault.verify(entered) }.value
-            switch result {
-            case .unavailable, .notSet where model.pinRequiredForSession:
+            let check = await Task.detached(priority: .userInitiated) { vault.checkPIN(entered) }.value
+            guard model.unlockPresented, resetFlow == nil, status == .verifying else { return }
+            switch check.result {
+            case .unavailable,
+                 .notSet where model.pinRequiredForSession:
                 // The vault couldn't be read (keychain locked / access denied): never a success.
                 if model.settings.uiSoundsEnabled { model.sounds.play(.wrongPin) }
-                status = .touchIDUnavailable("Couldn't read your PIN. Use Touch ID.")
+                status = .touchIDUnavailable("Couldn’t read your PIN. Try again.")
                 shake += 1
                 withAnimation(Theme.Motion.moderate) { pin = "" }
             case .ok, .notSet:
                 await playSuccess()
-                switch model.unlock(pin: entered) {
-                case .ok:
-                    break
-                case .notSet where !model.pinRequiredForSession:
-                    break
-                default:
+                let accepted = check.authorization.map { model.unlock(verified: $0) }
+                    ?? (model.unlock(pin: entered) == .notSet && !model.pinRequiredForSession)
+                if !accepted {
                     // The PIN changed underneath us (or the vault failed): bring the card back.
                     withAnimation(Theme.Motion.slow) {
                         dissolving = false; successStage = 0; status = .idle; pin = ""
@@ -558,13 +601,15 @@ struct UnlockView: View {
     }
 
     private func cancel() {
-        guard status != .success, preview == nil else { return }
+        guard status != .success, preview == nil, resetFlow?.busy != true else { return }
+        if resetFlow != nil { closeReset(); return }
         bio.cancel()
         withAnimation(Theme.Motion.moderate) { model.unlockPresented = false }
     }
 
     private func handleKey(_ press: KeyPress) -> KeyPress.Result {
         if press.key == .escape { cancel(); return .handled }
+        if resetFlow != nil { return .ignored }
         if press.key == .delete || press.key == .deleteForward {
             self.press(.delete, fromKeyboard: true); return .handled
         }

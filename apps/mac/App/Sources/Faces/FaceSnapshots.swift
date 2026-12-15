@@ -1,31 +1,35 @@
 import SwiftUI
 import SiliconModeKit
 
-/// Snapshot-harness entries for the Bounce, Orbit and Clock faces and provider marks
+/// Snapshot-harness entries for the six scenes, legacy faces and provider marks
 /// (see App/SnapshotHarness.swift). Each face renders at a few fixed moments so the
 /// output is deterministic; `--time` overrides the fixed moment.
 @MainActor
 enum FaceSnapshots {
     static var items: [SnapshotItem] {
-        bounce + orbit + clock + marks + silicon
+        scenes + bounce + orbit + clock + marks + silicon
+    }
+
+    private static var scenes: [SnapshotItem] {
+        SceneKind.allCases.flatMap { kind in
+            [("sample", SampleAgents.sessions), ("solo", [FaceBSamples.working(0)]),
+             ("active", [0, 1, 3].map { FaceBSamples.working($0) }),
+             ("busy", (0..<6).map { FaceBSamples.working($0) }), ("empty", []),
+             ("crowd", FaceBSamples.crowd), ("identities", FaceASamples.silicons)].map { name, sessions in
+                SnapshotItem(id: "scene-\(kind.id)-\(name)") {
+                    FaceSnapshotsB.face(kind.descriptor, sessions)
+                }
+            }
+        }
     }
 
     /// Silicon avatars (monogram + TOS badge in snapshots) on every face.
     private static var silicon: [SnapshotItem] {
         let s = FaceASamples.silicons
         return [
-            SnapshotItem(id: "face-bounce-silicon", view: { AnyView(BounceFaceView(ctx: ctx(s), fixedTime: 4)) }),
-            SnapshotItem(id: "face-orbit-silicon", view: { AnyView(OrbitFaceView(ctx: ctx(s), fixedTime: 6)) }),
+            SnapshotItem(id: "face-bounce-silicon", view: { AnyView(SceneFace(kind: .bounce, context: ctx(s), fixedTime: 4)) }),
+            SnapshotItem(id: "face-orbit-silicon", view: { AnyView(SceneFace(kind: .orbit, context: ctx(s), fixedTime: 6)) }),
             SnapshotItem(id: "face-clock-silicon", view: { AnyView(ClockFaceView(ctx: ctx(s), fixedTime: 2)) }),
-            // The live path: far planets drawn from pre-blurred images instead of a per-frame blur.
-            SnapshotItem(id: "face-orbit-blurcache", view: {
-                let sessions = FaceASamples.sessions
-                let u = FaceA.unit(for: CGSize(width: 1512, height: 982))
-                let r = 19 * u
-                OrbitBlurCache.shared.prepare(.init(planets: OrbitPlanet.make(sessions, preview: false),
-                                                    spec: .init(size: r * 2 * 1.4, pad: r * 0.6, radius: r * 0.22, scale: 2)))
-                return AnyView(OrbitFaceView(ctx: ctx(sessions), fixedTime: 37, blurCache: true))
-            }),
         ]
     }
 
@@ -39,41 +43,41 @@ enum FaceSnapshots {
 
     private static var bounce: [SnapshotItem] {
         [
-            SnapshotItem(id: "face-bounce", view: { AnyView(BounceFaceView(ctx: ctx(SampleAgents.sessions), fixedTime: 3.2)) }),
+            SnapshotItem(id: "face-bounce", view: { AnyView(SceneFace(kind: .bounce, context: ctx(SampleAgents.sessions), fixedTime: 3.2)) }),
             SnapshotItem(id: "face-bounce-corner", view: {
-                AnyView(BounceFaceView(ctx: ctx(SampleAgents.sessions), fixedTime: 5.9))
+                AnyView(SceneFace(kind: .bounce, context: ctx(SampleAgents.sessions), fixedTime: 5.9))
             }),
             SnapshotItem(id: "face-bounce-many", view: {
-                AnyView(BounceFaceView(ctx: ctx(FaceASamples.sessions, options: ["size": .string("small")]), fixedTime: 21))
+                AnyView(SceneFace(kind: .bounce, context: ctx(FaceASamples.sessions, options: ["size": .string("small")]), fixedTime: 21))
             }),
             SnapshotItem(id: "face-bounce-large-notrails", view: {
-                AnyView(BounceFaceView(ctx: ctx(SampleAgents.sessions, options: ["size": .string("large"), "trails": .bool(false)]),
+                AnyView(SceneFace(kind: .bounce, context: ctx(SampleAgents.sessions, options: ["size": .string("large"), "trails": .bool(false)]),
                                        fixedTime: 12))
             }),
-            SnapshotItem(id: "face-bounce-empty", view: { AnyView(BounceFaceView(ctx: ctx([]), fixedTime: 2.5)) }),
-            SnapshotItem(id: "face-bounce-empty-corner", view: { AnyView(BounceFaceView(ctx: ctx([]), fixedTime: 6.3)) }),
+            SnapshotItem(id: "face-bounce-empty", view: { AnyView(SceneFace(kind: .bounce, context: ctx([]), fixedTime: 2.5)) }),
+            SnapshotItem(id: "face-bounce-empty-corner", view: { AnyView(SceneFace(kind: .bounce, context: ctx([]), fixedTime: 6.3)) }),
             SnapshotItem(id: "face-bounce-panic", view: {
-                AnyView(BounceFaceView(ctx: ctx(SampleAgents.sessions, panic: true), fixedTime: 9))
+                AnyView(SceneFace(kind: .bounce, context: ctx(SampleAgents.sessions, panic: true), fixedTime: 9))
             }),
             SnapshotItem(id: "face-bounce-preview", size: preview, view: {
-                AnyView(BounceFaceView(ctx: ctx(SampleAgents.sessions, preview: true), fixedTime: 4))
+                AnyView(SceneFace(kind: .bounce, context: ctx(SampleAgents.sessions, preview: true), fixedTime: 4))
             }),
         ]
     }
 
     private static var orbit: [SnapshotItem] {
         [
-            SnapshotItem(id: "face-orbit", view: { AnyView(OrbitFaceView(ctx: ctx(SampleAgents.sessions), fixedTime: 4)) }),
-            SnapshotItem(id: "face-orbit-many", view: { AnyView(OrbitFaceView(ctx: ctx(FaceASamples.sessions), fixedTime: 37)) }),
+            SnapshotItem(id: "face-orbit", view: { AnyView(SceneFace(kind: .orbit, context: ctx(SampleAgents.sessions), fixedTime: 4)) }),
+            SnapshotItem(id: "face-orbit-many", view: { AnyView(SceneFace(kind: .orbit, context: ctx(FaceASamples.sessions), fixedTime: 37)) }),
             SnapshotItem(id: "face-orbit-flat", view: {
-                AnyView(OrbitFaceView(ctx: ctx(FaceASamples.sessions, showClock: false, options: ["tilt": .number(30)]), fixedTime: 12))
+                AnyView(SceneFace(kind: .orbit, context: ctx(FaceASamples.sessions, showClock: false, options: ["tilt": .number(30)]), fixedTime: 12))
             }),
-            SnapshotItem(id: "face-orbit-empty", view: { AnyView(OrbitFaceView(ctx: ctx([]), fixedTime: 9)) }),
+            SnapshotItem(id: "face-orbit-empty", view: { AnyView(SceneFace(kind: .orbit, context: ctx([]), fixedTime: 9)) }),
             SnapshotItem(id: "face-orbit-panic", view: {
-                AnyView(OrbitFaceView(ctx: ctx(SampleAgents.sessions, panic: true), fixedTime: 7))
+                AnyView(SceneFace(kind: .orbit, context: ctx(SampleAgents.sessions, panic: true), fixedTime: 7))
             }),
             SnapshotItem(id: "face-orbit-preview", size: preview, view: {
-                AnyView(OrbitFaceView(ctx: ctx(SampleAgents.sessions, preview: true), fixedTime: 6))
+                AnyView(SceneFace(kind: .orbit, context: ctx(SampleAgents.sessions, preview: true), fixedTime: 6))
             }),
         ]
     }

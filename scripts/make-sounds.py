@@ -14,21 +14,10 @@
 
 Output: 48 kHz, 16-bit, mono PCM WAV (TPDF-dithered). Deterministic: fixed seeds, no clock input.
 
-How it is built (in the spirit of bencho.dev/sounds, see docs/research/macos-ui.md §2):
-  * Everything renders at 96 kHz (2x oversampling) and is decimated with a 255-tap Kaiser FIR.
-  * Pitched sources are band-limited by construction: additive oscillators that only emit partials below
-    19 kHz (with a taper), spectrally shaped in the partial domain (lowpass curves, vocal/horn formants), so
-    sweeps and glides never alias. Bells are 1:1 FM "tines" (bright strike that mellows) plus inharmonic
-    free-bar modes (1 : 2.756 : 5.404) for glassiness.
-  * Noise layers go through RBJ biquads or a zero-delay-feedback state-variable filter for sweeps.
-  * A short synthetic room / hall (two-band decaying noise impulse response) gives UI sounds air.
-  * Gentle tanh saturation for warmth and density; everything is high-passed so laptop speakers don't waste
-    headroom on sub-bass.
-  * UI sounds: normalised by K-weighted (BS.1770) momentary loudness with a true-peak ceiling of -3 dBTP.
-    Panic loops: louder, true peak <= -1 dBTP.
-  * Panic loops are rendered *circularly* (voices wrap around the loop point, global filters/reverb/decimation
-    run on the tiled loop and the steady-state period is kept), so the last sample flows into the first with
-    no click. Continuous oscillators are tuned to a whole number of cycles per loop.
+Original near-field Foley, modelled as short friction gestures and resonant objects. No imported samples.
+Sources render at 96 kHz. A short room impulse adds early reflections. One-shots are matched by momentary
+K-weighted loudness with individual peak ceilings. Alarms use period-wrapped tails, filters, look-ahead
+limiting and decimation to keep their loop points continuous.
 
 The UI sound names match `UISound` raw values in apps/mac/App/Sources/Core/SoundPlayer.swift; panic sounds are
 `panic-<id>.wav` for `SoundPlayer.panicSounds`.
@@ -54,14 +43,6 @@ TAU = 2.0 * np.pi
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_OUT = ROOT / "apps/mac/App/Resources/Sounds"
 
-_NOTES = {"C": 0, "C#": 1, "D": 2, "D#": 3, "E": 4, "F": 5, "F#": 6, "G": 7, "G#": 8, "A": 9, "A#": 10, "B": 11}
-
-
-def hz(name: str) -> float:
-    """'E5' -> 659.255 Hz (A4 = 440)."""
-    pitch, octave = name[:-1], int(name[-1])
-    return 440.0 * 2.0 ** ((12 * (octave + 1) + _NOTES[pitch] - 69) / 12.0)
-
 
 # ---------------------------------------------------------------------------------------------------------------
 # Basics
@@ -85,10 +66,6 @@ def rng(seed: int) -> np.random.Generator:
 
 def noise(n: int, seed: int) -> np.ndarray:
     return rng(seed).uniform(-1.0, 1.0, n)
-
-
-def freq_array(f, n: int) -> np.ndarray:
-    return np.full(n, float(f)) if np.isscalar(f) else np.asarray(f, dtype=float)
 
 
 # ---------------------------------------------------------------------------------------------------------------
@@ -120,80 +97,6 @@ def gate(n: int, atk: float, rel: float) -> np.ndarray:
 
 
 # ---------------------------------------------------------------------------------------------------------------
-# Band-limited oscillators
-
-def phase(f: np.ndarray, ph0: float = 0.0) -> np.ndarray:
-    """Phase in cycles for a per-sample frequency; ph[0] == ph0."""
-    return ph0 + np.concatenate(([0.0], np.cumsum(f[:-1]))) / SR
-
-
-Tone = Callable[[np.ndarray], np.ndarray]
-
-
-def additive(f, n: int, partials, tone: Tone | None = None, ph0: float = 0.0) -> np.ndarray:
-    """Sum of sines k*f with amplitudes a_k, shaped per partial by `tone(partial_freq)`. Partials above TOP are
-    faded out sample by sample, so glides never alias."""
-    f = freq_array(f, n)
-    ph = phase(f, ph0)
-    out = np.zeros(n)
-    for k, a in partials:
-        fk = k * f
-        if fk.min() >= TOP:
-            continue
-        g = a * np.clip((TOP - fk) / 3000.0, 0.0, 1.0)
-        if tone is not None:
-            g = g * tone(fk)
-        if np.max(np.abs(g)) < 2e-5:
-            continue
-        out += g * np.sin(TAU * k * ph)
-    return out
-
-
-def _count(f, n) -> int:
-    return int(TOP / max(20.0, float(np.min(freq_array(f, n))))) + 1
-
-
-def saw(f, n, tone=None, ph0=0.0):
-    return additive(f, n, [(k, (2 / np.pi) / k) for k in range(1, _count(f, n) + 1)], tone, ph0)
-
-
-def square(f, n, tone=None, ph0=0.0):
-    return additive(f, n, [(k, (4 / np.pi) / k) for k in range(1, _count(f, n) + 1, 2)], tone, ph0)
-
-
-def triangle(f, n, tone=None, ph0=0.0):
-    return additive(f, n, [(k, (8 / np.pi ** 2) * (-1) ** ((k - 1) // 2) / k ** 2)
-                           for k in range(1, _count(f, n) + 1, 2)], tone, ph0)
-
-
-def lowpass_tone(fc, order: int = 2) -> Tone:
-    return lambda fk: 1.0 / np.sqrt(1.0 + (fk / fc) ** (2 * order))
-
-
-def highpass_tone(fc, order: int = 1) -> Tone:
-    return lambda fk: 1.0 / np.sqrt(1.0 + (fc / np.maximum(fk, 1.0)) ** (2 * order))
-
-
-def formant_tone(formants, floor: float = 0.06) -> Tone:
-    """Sum of resonance bumps [(centre Hz (may vary per sample), bandwidth Hz, gain)] over a floor."""
-    def tone(fk):
-        g = np.full_like(fk, floor)
-        for F, bw, gain in formants:
-            g = g + gain / (1.0 + ((fk - F) / (0.5 * bw)) ** 2)
-        return g
-    return tone
-
-
-def tones(*ts: Tone) -> Tone:
-    def tone(fk):
-        g = np.ones_like(fk)
-        for t in ts:
-            g = g * t(fk)
-        return g
-    return tone
-
-
-# ---------------------------------------------------------------------------------------------------------------
 # Filters
 
 def rbj(kind: str, f: float, q: float = 0.7071) -> np.ndarray:
@@ -213,34 +116,6 @@ def biquad(x, kind: str, f: float, q: float = 0.7071):
 
 def butter(x, kind: str, f, order: int = 2, rate: int = SR):
     return signal.sosfilt(signal.butter(order, f, btype=kind, fs=rate, output="sos"), x)
-
-
-def sweep_bp(x: np.ndarray, fc, q) -> np.ndarray:
-    """Unity-peak band-pass with per-sample centre and Q (topology-preserving SVF, modulation-safe)."""
-    n = len(x)
-    fc = np.clip(freq_array(fc, n), 20.0, 0.45 * SR)
-    q = freq_array(q, n)
-    g = np.tan(np.pi * fc / SR)
-    k = 1.0 / q
-    a1 = 1.0 / (1.0 + g * (g + k))
-    a2 = g * a1
-    a3 = g * a2
-    xs, A1, A2, A3, K = x.tolist(), a1.tolist(), a2.tolist(), a3.tolist(), k.tolist()
-    ic1 = ic2 = 0.0
-    y = [0.0] * n
-    for i in range(n):
-        v3 = xs[i] - ic2
-        v1 = A1[i] * ic1 + A2[i] * v3
-        v2 = ic2 + A2[i] * ic1 + A3[i] * v3
-        ic1 = 2.0 * v1 - ic1
-        ic2 = 2.0 * v2 - ic2
-        y[i] = K[i] * v1
-    return np.asarray(y)
-
-
-def sat(x, drive: float = 1.5):
-    """Normalised tanh saturation: unity gain for small signals' peaks at 1, warm compression above."""
-    return np.tanh(drive * x) / np.tanh(drive)
 
 
 def limit(x: np.ndarray, ceiling: float = 0.95, window: float = 0.005) -> np.ndarray:
@@ -277,8 +152,7 @@ def make_ir(t60_lo: float, t60_hi: float, *, seed: int, predelay: float, xover: 
     return np.concatenate([np.zeros(ns(predelay)), ir])
 
 
-ROOM = make_ir(0.42, 0.26, seed=11, predelay=0.004)
-HALL = make_ir(1.45, 0.85, seed=12, predelay=0.012, er_level=0.15)
+ROOM = make_ir(0.23, 0.12, seed=11, predelay=0.003, er_level=0.43)
 
 
 def reverb(x: np.ndarray, ir: np.ndarray, send: float, hp: float = 280.0, lp: float = 9500.0) -> np.ndarray:
@@ -341,52 +215,6 @@ def burst(fc: float, q: float, tau: float, dur: float, seed: int, atk: float = 0
     return biquad(noise(n, seed) * e, "bp", fc, q) * math.sqrt(q)
 
 
-def blip(f: float, t60: float, *, drop: float = 0.0, drop_t: float = 0.005, atk: float = 0.0008,
-         dur: float | None = None) -> np.ndarray:
-    """A sine ping whose pitch starts `drop` sharp (or flat if negative) and settles in ~`drop_t`."""
-    n = ns(dur or t60 * 1.1)
-    t = tv(n)
-    fr = f * (1.0 + drop * np.exp(-t / drop_t))
-    return np.sin(TAU * phase(fr)) * perc(n, atk, t60)
-
-
-def glass(f: float, t60: float, *, bright: float = 0.8, drop: float = 0.03, drop_t: float = 0.015,
-          strike: float = 0.10, seed: int = 0, dur: float | None = None, atk: float = 0.0015) -> np.ndarray:
-    """Warm glass/mallet: 1:1 FM tine (bright strike, mellow body) + free-bar modes + strike noise."""
-    n = ns(dur or t60 * 1.08)
-    t = tv(n)
-    fr = f * (1.0 + drop * np.exp(-t / drop_t))
-    ph = phase(fr)
-    index = bright * (0.18 + 1.25 * np.exp(-t / 0.040))
-    # keep the FM sidebands (~index+2 harmonics) below the band edge
-    index = np.minimum(index, max(0.0, TOP / f - 2.0))
-    out = np.sin(TAU * ph + index * np.sin(TAU * ph)) * perc(n, atk, t60)
-    for r, g, tf in ((2.756, 0.20, 0.30), (5.404, 0.07, 0.14)):
-        if f * r < TOP - 1500:
-            out += bright * g * np.sin(TAU * phase(fr * r)) * perc(n, atk * 0.7, t60 * tf)
-    if strike:
-        s = burst(min(f * 3.1, 7200.0), 1.3, 0.0012, 0.008, seed)
-        out[: len(s)] += strike * bright * s
-    return out
-
-
-def thump(f0: float, f1: float, t60: float, *, drive: float = 2.2, glide: float = 0.035) -> np.ndarray:
-    """A soft, punchy body hit: falling sine, lightly saturated so laptop speakers reproduce its harmonics."""
-    n = ns(t60 * 1.05)
-    t = tv(n)
-    fr = f1 + (f0 - f1) * np.exp(-t / glide)
-    return sat(np.sin(TAU * phase(fr)) * perc(n, 0.0012, t60), drive)
-
-
-def knock(f: float, t60: float) -> np.ndarray:
-    """Woody knock: band-limited triangle with a fast pitch drop through a lowpass."""
-    n = ns(t60 * 1.1)
-    t = tv(n)
-    fr = f * (1.0 + 0.12 * np.exp(-t / 0.004))
-    return triangle(fr, n, lowpass_tone(1700.0, 2)) * perc(n, 0.0006, t60)
-
-
-# ---------------------------------------------------------------------------------------------------------------
 # Sound registry
 
 @dataclass
@@ -409,321 +237,213 @@ def sound(name: str, **kw):
     return deco
 
 
-# ---- UI sounds ------------------------------------------------------------------------------------------------
+# ---- Materials --------------------------------------------------------------------------------------------
 
-def _keypress(pitch: float, seed: int) -> Track:
-    T = Track(0.16)
-    T.add(burst(4300 * pitch, 1.7, 0.0006, 0.006, seed), 0.0, 0.50)        # the tactile "tk"
-    T.add(blip(1560 * pitch, 0.030, drop=0.09, drop_t=0.003), 0.0003, 0.26)  # a glassy point
-    T.add(blip(540 * pitch, 0.024, drop=0.06, drop_t=0.003), 0.0, 0.20)      # tiny body
-    return T.reverb(ROOM, 0.06)
+# Frequencies relative to the lowest mode, initial pressure and relative ring time.
+# Two close modes on the porcelain rim beat gently as the strike dies away.
+PORCELAIN = ((1, .74, 1), (1.0057, .29, .89), (2.68, .19, .38), (4.87, .084, .19), (7.06, .038, .12))
+MAPLE = ((1, .8, 1), (1.61, .49, .78), (2.35, .29, .53), (3.92, .18, .33), (6.18, .07, .19))
+STEEL = ((1, .52, .73), (1.493, .7, 1), (1.502, .28, .84), (2.975, .33, .4), (4.1, .19, .26), (6.9, .1, .15))
 
 
-@sound("keypress", loudness=-30.0, peak=-12.0)
+def strike(material, f: float, ring: float, seed: int, attack=.0016) -> np.ndarray:
+    """Damped modes excited by a small contact patch. Vary the strike position and onset
+    per hit, so successive taps on the same object sound related but never identical."""
+    n = ns(ring * 1.05)
+    t, r = tv(n), rng(seed)
+    y = np.zeros(n)
+    for ratio, amplitude, decay in material:
+        if ratio * f > TOP:
+            continue
+        env = perc(n, attack / np.sqrt(ratio), ring * decay)
+        weight = amplitude * r.uniform(.84, 1.12)
+        y += weight * env * np.sin(TAU * f * ratio * t + r.uniform(-1.05, 1.05))
+    return y
+
+
+def latch(scale: float, seed: int, travel=.009) -> np.ndarray:
+    """Spring contact, bottom-out, then a much smaller rebound."""
+    t = Track(.087)
+    t.add(burst(3450 * scale, 1.2, .0013, .012, seed), gain=1.65)
+    t.add(strike(MAPLE, 480 * scale, .030, seed, .00055), .0004, .26)
+    t.add(burst(1520 * scale, .92, .0022, .022, seed + 1), travel, 2.4)
+    t.add(strike(MAPLE, 286 * scale, .043, seed + 1, .00083), travel, .53)
+    t.add(burst(2360 * scale, 1.8, .0009, .008, seed + 2), travel + .0058, .71)
+    return t.x
+
+
+def felt(seed: int, length: float) -> np.ndarray:
+    """Short friction gesture with an uneven grain, as if a key slid on cloth."""
+    n = ns(length)
+    grain = butter(noise(n, seed), "lowpass", 135, 1)
+    air = butter(noise(n, seed + 1), "bandpass", [460, 3600])
+    return air * gate(n, length * .56, length * .44) * np.clip(.66 + grain * 7, 0, 1)
+
+
+# ---- UI sounds --------------------------------------------------------------------------------------------
+
+def _keypress(scale: float, seed: int, travel: float) -> Track:
+    return Track(.09).add(latch(scale, seed, travel))
+
+
+@sound("keypress", loudness=-32, peak=-12)
 def keypress():
-    return _keypress(1.0, 101)
+    return _keypress(1, 102, .0078)
 
 
-@sound("keypress-2", loudness=-30.0, peak=-12.0)
+@sound("keypress-2", loudness=-32, peak=-12)
 def keypress2():
-    return _keypress(1.055, 102)
+    return _keypress(1.035, 109, .0085)
 
 
-@sound("keypress-3", loudness=-30.0, peak=-12.0)
+@sound("keypress-3", loudness=-32, peak=-12)
 def keypress3():
-    return _keypress(0.955, 103)
+    return _keypress(.965, 112, .0069)
 
 
-def _tick(note: str, seed: int, accent: float = 0.0) -> Track:
-    f = hz(note)
-    T = Track(0.32)
-    T.add(burst(min(2.3 * f, 6200.0), 1.8, 0.0008, 0.008, seed), 0.0, 0.42 + 0.1 * accent)
-    T.add(glass(f, 0.075 + 0.04 * accent, bright=0.5 + 0.2 * accent, drop=0.05, drop_t=0.005,
-                strike=0.0, atk=0.0006), 0.0003, 0.42)
-    T.add(knock(f / 4.0, 0.055), 0.0, 0.32)
-    return T.reverb(ROOM, 0.10 + 0.04 * accent)
+def _tick(step: int) -> Track:
+    # Four positions of a watch escapement. Open the damper on the last tick.
+    t = Track(.16)
+    t.add(latch(1.34, 211 + step, .005), gain=.38)
+    t.add(strike(PORCELAIN, 814 + step * 9, .056 + step * .023, 235 + step, .001), .001, .35 + step * .042)
+    return t
 
 
-# Countdown: 5, 4 -> "tick" (E6); then 3, 2, 1 climb the E pentatonic (F#6, G#6, B6) into the enter chord (E).
-@sound("tick", loudness=-26.5, peak=-9.5)
+@sound("tick", loudness=-31, peak=-14)
 def tick():
-    return _tick("E6", 201)
+    return _tick(0)
 
 
-@sound("tick-3", loudness=-26.5, peak=-9.5)
+@sound("tick-3", loudness=-31, peak=-14)
 def tick3():
-    return _tick("F#6", 203, 0.25)
+    return _tick(1)
 
 
-@sound("tick-2", loudness=-26.0, peak=-9.0)
+@sound("tick-2", loudness=-30, peak=-13)
 def tick2():
-    return _tick("G#6", 202, 0.5)
+    return _tick(2)
 
 
-@sound("tick-1", loudness=-25.5, peak=-8.5)
+@sound("tick-1", loudness=-29, peak=-12)
 def tick1():
-    return _tick("B6", 201, 1.0)
+    return _tick(3)
 
 
-@sound("countdown-start", loudness=-22.0)
+@sound("countdown-start", loudness=-26, peak=-9)
 def countdown_start():
-    """The blur slides in from the top: an airy swell, then two soft notes a fourth apart (B4 -> E5)."""
-    T = Track(1.5)
-    n = ns(0.62)
-    t = tv(n)
-    fc = 480.0 * (1900.0 / 480.0) ** smoothstep(0.0, 0.42, t)
-    env = smoothstep(0.0, 0.30, t) ** 1.5 * 10.0 ** (-3.0 * np.clip(t - 0.30, 0, None) / 0.30) * end_fade(n)
-    air = butter(sweep_bp(noise(n, 301), fc, 0.8 + 0.9 * smoothstep(0, 0.4, t)), "lowpass", 5000.0, 2)
-    T.add(air * env, 0.0, 0.32)
-    T.add(glass(hz("B4"), 0.55, bright=0.45, drop=0.012, seed=302), 0.15, 0.48)
-    T.add(glass(hz("E5"), 0.80, bright=0.55, drop=0.012, seed=303), 0.26, 0.58)
-    m = ns(0.7)
-    T.add(np.sin(TAU * phase(freq_array(hz("E4"), m))) * perc(m, 0.03, 0.55), 0.26, 0.10)  # warmth underneath
-    return T.reverb(ROOM, 0.24)
+    # A slightly hollow tap that sets the character of the seconds that follow.
+    t = Track(.39)
+    t.add(latch(.9, 306), gain=.48)
+    t.add(strike(MAPLE, 307, .12, 311, .003), .006, .53)
+    t.add(strike(PORCELAIN, 827, .275, 313, .004), .009, .45)
+    return t.reverb(ROOM, .077)
 
 
-@sound("enter", loudness=-18.0)
+@sound("enter", loudness=-22, peak=-7)
 def enter():
-    """Suction whoosh into a bump at 320 ms (= the shader's tBang), then an E-major strum that blooms with the
-    expanding ring, prismatic glitter on the ring's rim and a soft echo ping 120 ms later."""
-    B = 0.32
-    T = Track(2.3)
-    # 1) suction whoosh: a noise band accelerating upwards, getting more focused, into the bang
-    n = ns(B + 0.10)
-    t = tv(n)
-    u = np.clip(t / B, 0, 1)
-    fc = 280.0 * (4200.0 / 280.0) ** (u ** 1.5)
-    env = u ** 2.4 * np.where(t > B, 10.0 ** (-3.0 * (t - B) / 0.07), 1.0) * end_fade(n)
-    T.add(sweep_bp(noise(n, 401), fc, 0.7 + 1.9 * u) * env, 0.0, 0.55)
-    # 2) tonal riser: E3 -> E5 octave pair gliding into the chord root
-    fr = hz("E3") * 4.0 ** (u ** 1.35)
-    ph = phase(fr)
-    riser = (np.sin(TAU * ph) + 0.3 * np.sin(TAU * 2 * ph)) * u ** 1.8
-    riser *= np.where(t > B, np.exp(-(t - B) / 0.012), 1.0) * end_fade(n)
-    T.add(riser, 0.0, 0.13)
-    # 3) the glow: a faint airy shimmer swelling into the bang
-    hiss = butter(noise(n, 402), "highpass", 6500, 2) * u ** 3 * np.where(t > B, np.exp(-(t - B) / 0.03), 1.0)
-    T.add(hiss * end_fade(n), 0.0, 0.07)
-    # 4) the bump: soft punchy body + contact snap
-    T.add(thump(170.0, 70.0, 0.20, glide=0.03), B, 0.62)
-    T.add(burst(2500, 0.9, 0.0025, 0.03, 403), B, 0.34)
-    # 5) bloom: an upward strum E5 B5 E6 G#6 B6
-    for i, (note, g, t60) in enumerate([("E5", 0.52, 1.55), ("B5", 0.40, 1.35), ("E6", 0.34, 1.2),
-                                        ("G#6", 0.25, 1.0), ("B6", 0.19, 0.9)]):
-        T.add(glass(hz(note), t60, bright=0.95, drop=0.04, drop_t=0.018, seed=410 + i), B + 0.003 + 0.021 * i, g)
-    # 6) ripple glitter: tiny high pings scattered along the expanding rim (E major pentatonic, 2.6-6.3 kHz)
-    r = rng(420)
-    pool = [hz(x) for x in ("E7", "F#7", "G#7", "B7", "C#8", "E8")]
-    for j in range(10):
-        at = B + 0.045 + 0.042 * j + r.uniform(-0.008, 0.008)
-        T.add(blip(pool[r.integers(len(pool))], 0.16, drop=0.01, atk=0.002), at, 0.07 * 0.86 ** j)
-    # 7) echo ring
-    T.add(glass(hz("E7"), 0.45, bright=0.35, drop=0.02, strike=0.0), B + 0.12, 0.09)
-    return T.reverb(HALL, 0.22)
+    # The lid settles. A muted contact at the leading edge of the blur opens into
+    # one warm, sustained resonance. The upper mode arrives through the body.
+    t = Track(.89)
+    t.add(felt(410, .118), gain=.32)
+    t.add(latch(.72, 414, .014), .049, .23)
+    t.add(strike(MAPLE, 174, .30, 415, .011), .06, .62)
+    t.add(strike(PORCELAIN, 349.2, .77, 416, .023), .061, .59)
+    t.add(strike(PORCELAIN, 523.4, .59, 417, .052), .076, .34)
+    return t.reverb(ROOM, .15, lp=5200)
 
 
-@sound("dismiss", loudness=-23.0)
+@sound("dismiss", loudness=-29, peak=-11)
 def dismiss():
-    """Backing off: a falling breath and two soft notes stepping down (E5 -> B4). Gentle, not negative."""
-    T = Track(1.2)
-    n = ns(0.30)
-    t = tv(n)
-    fc = 2000.0 * (420.0 / 2000.0) ** smoothstep(0.0, 0.27, t)
-    env = smoothstep(0, 0.025, t) * 10.0 ** (-3.0 * t / 0.30) * end_fade(n)
-    T.add(butter(sweep_bp(noise(n, 501), fc, 1.1), "lowpass", 5000.0, 2) * env, 0.0, 0.32)
-    T.add(glass(hz("E5"), 0.36, bright=0.5, drop=0.015, seed=502), 0.0, 0.46)
-    T.add(glass(hz("B4"), 0.60, bright=0.42, drop=0.015, seed=503), 0.075, 0.55)
-    return T.reverb(ROOM, 0.2)
+    t = Track(.205)
+    t.add(felt(508, .080), gain=.77)
+    t.add(latch(.83, 513, .012), .039, .32)
+    t.add(strike(MAPLE, 223, .124, 516, .003), .05, .42)
+    return t
 
 
-@sound("unlock", loudness=-19.0)
+@sound("unlock", loudness=-23.5, peak=-8)
 def unlock():
-    """A two-stage latch ("ka-chunk") then a quick rising E-major arpeggio that resolves on the octave."""
-    T = Track(1.8)
-    T.add(burst(3400, 2.6, 0.0011, 0.010, 601), 0.000, 0.55)               # bolt release
-    T.add(blip(2950, 0.025, drop=0.05, drop_t=0.003), 0.000, 0.10)
-    T.add(burst(1500, 1.6, 0.0020, 0.016, 602), 0.034, 0.55)               # bolt seats
-    T.add(thump(240.0, 135.0, 0.075, glide=0.012), 0.034, 0.34)
-    for i, (note, g, t60) in enumerate([("E5", 0.38, 0.34), ("G#5", 0.38, 0.38), ("B5", 0.42, 0.5),
-                                        ("E6", 0.55, 1.05)]):
-        T.add(glass(hz(note), t60, bright=0.85, drop=0.03, seed=610 + i), 0.075 + 0.055 * i, g)
-    T.add(glass(hz("B6"), 0.65, bright=0.35, drop=0.01, strike=0.0), 0.075 + 0.165 + 0.012, 0.10)
-    return T.reverb(ROOM, 0.18)
+    # The two halves of a clasp release. The same porcelain as entry, struck nearer the rim.
+    t = Track(.54)
+    t.add(latch(.77, 700), gain=.54)
+    t.add(felt(702, .085), .003, .35)
+    t.add(latch(1.22, 709, .006), .064, .40)
+    t.add(strike(PORCELAIN, 524, .41, 710, .004), .068, .48)
+    t.add(strike(PORCELAIN, 1046, .25, 711, .002), .069, .13)
+    return t.reverb(ROOM, .098)
 
 
-@sound("wrong-pin", loudness=-20.0)
+@sound("wrong-pin", loudness=-25.5, peak=-9)
 def wrong_pin():
-    """Two low, rough "nope" pulses: beating squares (155/164 Hz) sagging down, through a warm lowpass."""
-    T = Track(0.55)
-    for at, g in ((0.0, 1.0), (0.118, 0.82)):
-        n = ns(0.096)
-        t = tv(n)
-        f1 = 155.0 * (1.0 - 0.10 * smoothstep(0.0, 0.09, t))
-        # a nasal "nnh" formant pair keeps it readable on laptop speakers, which can't play 155 Hz itself
-        tone = tones(lowpass_tone(1900.0, 2), highpass_tone(260.0, 1),
-                     formant_tone([(680.0, 420.0, 0.9), (1450.0, 600.0, 0.45)], floor=0.35))
-        x = square(f1, n, tone) + 0.8 * square(f1 * 164.0 / 155.0, n, tone, ph0=0.25)
-        T.add(sat(0.6 * x * gate(n, 0.003, 0.035), 1.7), at, 0.5 * g)
-        T.add(thump(150.0, 95.0, 0.07, glide=0.02), at, 0.28 * g)
-    return T.reverb(ROOM, 0.08)
+    # Two attempts against a felt stop, dry enough to be heard through fast typing.
+    t = Track(.235)
+    for i, at in enumerate([.0, .086]):
+        t.add(latch(.81, 810 + i), at, .29)
+        t.add(strike(MAPLE, 209 - 12 * i, .115, 817 + i, .003), at + .003, .72 - .13 * i)
+    return t
 
 
-@sound("question", loudness=-21.0)
+@sound("question", loudness=-21.5, peak=-7)
 def question():
-    """A friendly two-note glass ping (B5 -> E6); the second note scoops up into place like a "?"."""
-    T = Track(1.4)
-    T.add(burst(3000, 0.8, 0.0009, 0.006, 701), 0.0, 0.10)
-    T.add(glass(hz("B5"), 0.34, bright=0.5, drop=0.02, seed=702), 0.0, 0.46)
-    T.add(glass(hz("E6"), 0.80, bright=0.58, drop=-0.03, drop_t=0.028, seed=703), 0.105, 0.56)
-    return T.reverb(ROOM, 0.24)
+    # Two taps on the rim, with the hand lifted on the second. Reserved for a human decision.
+    t = Track(.84)
+    t.add(strike(MAPLE, 400, .13, 912), gain=.29)
+    t.add(strike(PORCELAIN, 659.25, .19, 914, .004), gain=.51)
+    t.add(strike(PORCELAIN, 880, .63, 918, .004), .122, .62)
+    t.add(strike(MAPLE, 438, .204, 924, .005), .123, .28)
+    return t.reverb(ROOM, .138)
 
 
-# ---- Panic alarms (seamless loops) ----------------------------------------------------------------------------
+# ---- Alarms. Preserve saved identifiers and the visual beat periods. ---------------------------------------
 
-def _honk(f: float, dur: float) -> np.ndarray:
-    """A horn blast: scoop up into the note, slight wobble, sag at the end ("bwaaa-ah")."""
-    n = ns(dur)
-    t = tv(n)
-    scoop = 1.0 - 0.17 * np.exp(-t / 0.026)
-    sag = 1.0 - 0.09 * smoothstep(dur - 0.12, dur - 0.005, t)
-    vib = 1.0 + 0.005 * np.sin(TAU * 6.3 * t)
-    fr = f * scoop * sag * vib
-    tone = tones(formant_tone([(1150.0, 420.0, 1.0), (2450.0, 650.0, 0.75), (3600.0, 900.0, 0.35)], floor=0.22),
-                 lowpass_tone(4600.0, 3))
-    x = saw(fr, n, tone) + 0.45 * np.sin(TAU * phase(fr))
-    growl = 1.0 - 0.14 * (0.5 + 0.5 * np.sin(TAU * 31.0 * t))
-    return sat(0.9 * x * growl * gate(n, 0.010, 0.045), 2.0)
+@sound("panic-klaxon", loop=True, loudness=-15, peak=-2)
+def signal_pair():
+    t = Track(1.2, loop=True)
+    for i in range(2):
+        for j, at in enumerate([.014, .187]):
+            s = strike(STEEL, 396 + 5 * i, .72 - .24 * j, 1130 + i + j, .008)
+            t.add(s, i * .6 + at, .84 - .16 * j)
+            t.add(strike(MAPLE, 299, .27, 1128 + i), i * .6 + at, .23)
+    return t.reverb(ROOM, .09)
 
 
-@sound("panic-klaxon", loop=True, loudness=-10.5, peak=-1.0, hp=90.0)
-def panic_klaxon():
-    """Classic alarm horn, two blasts per 1.2 s loop (one every 600 ms)."""
-    T = Track(1.2, loop=True)
-    for at in (0.0, 0.6):
-        T.add(_honk(hz("G#4"), 0.46), at, 0.8)
-        T.add(burst(1800, 0.9, 0.003, 0.02, 801), at, 0.25)
-    T.reverb(ROOM, 0.12)
-    return T.process(lambda z: sat(1.15 * z, 1.6))
+@sound("panic-mistake", loop=True, loudness=-15.5, peak=-2)
+def bell_pair():
+    # Default. Two different bells across a small interval. A quiet sympathetic ring
+    # connects the strokes, keeping the alarm distinguishable from the question ping.
+    t = Track(1.2, loop=True)
+    for i, f in enumerate([783.99, 659.25]):
+        at = i * .6 + .027
+        t.add(strike(PORCELAIN, f, 1.1, 1223 + i, .008), at, .85)
+        t.add(strike(STEEL, f * .5, .66, 1230 + i, .005), at, .44)
+        t.add(strike(PORCELAIN, f * .999, .82, 1232 + i, .014), at + .092, .49)
+    return t.reverb(ROOM, .12)
 
 
-def _syllable(f: float, dur: float, vowels, *, sag: float = 0.0, vib: float = 0.0) -> np.ndarray:
-    """A cartoon voice syllable: band-limited saw through formants morphing from vowels[0] to vowels[1]."""
-    n = ns(dur)
-    t = tv(n)
-    u = smoothstep(0.0, dur, t)
-    fr = f * (1.0 - sag * smoothstep(0.25 * dur, dur, t)) * (1.0 + vib * np.sin(TAU * 5.8 * t) * u)
-    fr *= 1.0 + 0.04 * np.exp(-t / 0.012)              # slight scoop on the onset
-    (a1, a2, a3), (b1, b2, b3) = vowels
-    F = [a1 + (b1 - a1) * u, a2 + (b2 - a2) * u, a3 + (b3 - a3) * u]
-    tone = tones(formant_tone([(F[0], 160.0, 1.0), (F[1], 220.0, 0.7), (F[2], 380.0, 0.3)], floor=0.04),
-                 lowpass_tone(4500.0, 2))
-    x = saw(fr, n, tone)
-    # formants sliding over the harmonics change the level a lot; flatten it (20 ms RMS) and shape it ourselves
-    k = np.hanning(ns(0.02))
-    rms = np.sqrt(np.convolve(x * x, k, "same") / np.convolve(np.ones(n), k, "same"))
-    return x / rms * 0.5 * gate(n, 0.008, min(0.07, 0.4 * dur)) * (1.0 - 0.4 * u ** 1.3)
+@sound("panic-siren", loop=True, loudness=-15, peak=-2)
+def beacon():
+    # Broad alternating pulses, rounded at both ends. Close upper partials carry the beat.
+    t = Track(1.6, loop=True)
+    for i, freq in enumerate([496, 662, 496, 662]):
+        n = ns(.40)
+        wave = tv(n) * TAU * freq
+        body = .78 * np.sin(wave) + .32 * np.sin(wave * 1.009) + .29 * np.sin(wave * 2.002) + .14 * np.sin(wave * 2.99)
+        t.add(body * gate(n, .032, .31), i * .4, .55)
+        t.add(strike(STEEL, freq * .68, .48, 1302 + i, .008), i * .4, .61)
+    return t.reverb(ROOM, .10)
 
 
-@sound("panic-mistake", loop=True, loudness=-10.5, peak=-1.0, hp=90.0)
-def panic_mistake():
-    """An urgent cartoon "uh-oh!": G5 -> E5 sagging to D#5, a voice an octave below doubled by a bright mallet,
-    twice per 1.2 s loop."""
-    T = Track(1.2, loop=True)
-    uh, oh, oo = (700.0, 1220.0, 2600.0), (520.0, 900.0, 2500.0), (380.0, 760.0, 2400.0)
-    for k, at in enumerate((0.0, 0.6)):
-        T.add(_syllable(hz("G4"), 0.135, (uh, uh)), at, 0.55)
-        T.add(_syllable(hz("E4"), 0.33, (oh, oo), sag=0.06, vib=0.012), at + 0.165, 0.60)
-        T.add(glass(hz("G5"), 0.22, bright=1.0, drop=0.05, seed=900 + k), at, 0.50)
-        T.add(glass(hz("E5"), 0.42, bright=1.0, drop=0.05, seed=910 + k), at + 0.165, 0.55)
-        # the sag, doubled on the mallet: a sliding sine from E5 to D#5
-        m = ns(0.32)
-        tt = tv(m)
-        fr = hz("E5") * (1.0 - 0.06 * smoothstep(0.08, 0.32, tt))
-        T.add(np.sin(TAU * phase(fr)) * gate(m, 0.02, 0.08), at + 0.165, 0.22)
-        T.add(burst(2200, 1.2, 0.002, 0.012, 920 + k), at, 0.35)
-        T.add(burst(1800, 1.2, 0.002, 0.012, 930 + k), at + 0.165, 0.30)
-    T.reverb(ROOM, 0.14)
-    return T.process(lambda z: sat(1.1 * z, 1.5))
+@sound("panic-glitch", loop=True, loudness=-15, peak=-2)
+def relay():
+    t = Track(1.6, loop=True)
+    for i in range(2):
+        for j, at in enumerate([.013, .149, .296]):
+            pitch = [420, 521, 622][j]
+            t.add(strike(MAPLE, pitch, .32, 1410 + i + j, .004), i * .8 + at)
+            t.add(strike(STEEL, pitch * 1.5, .52, 1451 + i + j, .006), i * .8 + at, .55)
+    return t.reverb(ROOM, .09)
 
 
-@sound("panic-siren", loop=True, loudness=-10.5, peak=-1.0, hp=120.0)
-def panic_siren():
-    """A mechanical wail: rises 650 -> 1300 Hz in 0.95 s, falls back in 0.65 s; detuned twin for urgency.
-    Tuned to a whole number of cycles so the 1.6 s loop is phase-continuous."""
-    L = 1.6
-    T = Track(L, loop=True)
-    n = T.n
-    t = tv(n)
-    u = t / L
-    c = np.where(u < 0.6, 0.5 - 0.5 * np.cos(np.pi * u / 0.6), 0.5 + 0.5 * np.cos(np.pi * (u - 0.6) / 0.4))
-    f = 650.0 * 2.0 ** c
-    cycles = f.sum() / SR
-    f *= round(cycles) / cycles
-    twin_cycles = round(cycles * 1.0075)
-    f2 = f * twin_cycles / round(cycles)
-    partials = [(1, 1.0), (2, 0.30), (3, 0.24), (4, 0.07), (5, 0.08), (7, 0.03)]
-    tone = lowpass_tone(4200.0, 2)
-    x = additive(f, n, partials, tone) + 0.55 * additive(f2, n, partials, tone, ph0=0.3)
-    x *= 0.78 + 0.22 * c
-    T.add(x, 0.0, 0.7)
-    return T.process(lambda z: sat(z, 1.5))
-
-
-def _crush(x: np.ndarray, rate: float, bits: int) -> np.ndarray:
-    """Sample-rate + bit-depth reduction (the digital crunch), then smoothed so it isn't shrill."""
-    step = SR / rate
-    idx = (np.floor(np.arange(len(x)) / step) * step).astype(int)
-    q = 2.0 ** (bits - 1)
-    y = np.round(x[idx] * q) / q
-    return butter(y, "lowpass", 8000.0, 4)
-
-
-def _stutter(f: float, count: int, on: float, off: float, *, drop: float = 0.0, crush: float = 7000.0,
-             bits: int = 5, wave_fn=square) -> np.ndarray:
-    grain_n = ns(on)
-    period = ns(on + off)
-    out = np.zeros(period * count)
-    for i in range(count):
-        g = wave_fn(f * (1.0 - drop * i), grain_n, lowpass_tone(5000.0, 1)) * gate(grain_n, 0.0008, 0.002)
-        out[i * period:i * period + grain_n] += g
-    return _crush(0.8 * out, crush, bits)
-
-
-def _dive(f0: float, f1: float, dur: float, crush: float = 9000.0) -> np.ndarray:
-    n = ns(dur)
-    t = tv(n)
-    fr = f0 * (f1 / f0) ** (t / dur) ** 0.7
-    return _crush(0.8 * square(fr, n, lowpass_tone(4000.0, 1)) * gate(n, 0.002, 0.02), crush, 6)
-
-
-def _crunch(dur: float, seed: int) -> np.ndarray:
-    n = ns(dur)
-    return _crush(biquad(noise(n, seed), "bp", 1400, 0.7) * gate(n, 0.001, 0.01), 4000.0, 4)
-
-
-@sound("panic-glitch", loop=True, loudness=-11.0, peak=-1.0, hp=90.0)
-def panic_glitch():
-    """A digital error stutter on a 100 ms grid (1.6 s loop): retriggered blips, crushed buzzes, a tape-stop
-    dive and a reverse rise, then the motif answers itself lower."""
-    T = Track(1.6, loop=True)
-    T.add(_stutter(hz("C6"), 5, 0.018, 0.010), 0.00, 0.75)
-    T.add(_crunch(0.045, 1001), 0.16, 0.6)
-    T.add(_stutter(hz("E6"), 1, 0.035, 0.0, crush=12000, bits=6), 0.205, 0.55)
-    T.add(_stutter(hz("D#6"), 1, 0.035, 0.0, crush=12000, bits=6), 0.25, 0.55)
-    T.add(_dive(hz("G6"), 170.0, 0.17), 0.30, 0.7)
-    T.add(_stutter(110.0, 3, 0.035, 0.012, crush=3000, bits=4, wave_fn=saw), 0.50, 0.8)
-    T.add(_stutter(hz("G5"), 4, 0.012, 0.006, drop=0.03), 0.70, 0.75)
-    T.add(_stutter(hz("C6"), 5, 0.018, 0.010), 0.80, 0.75)
-    T.add(_crunch(0.045, 1002), 0.96, 0.6)
-    for i, nm in enumerate(("C7", "B6", "C7")):
-        T.add(_stutter(hz(nm), 1, 0.026, 0.0, crush=14000, bits=6, wave_fn=triangle), 1.0 + 0.032 * i, 0.5)
-    T.add(_dive(180.0, hz("E6"), 0.12), 1.11, 0.6)
-    T.add(_stutter(98.0, 3, 0.04, 0.012, crush=2500, bits=4, wave_fn=saw), 1.28, 0.8)
-    T.reverb(ROOM, 0.10)
-    return T.process(lambda z: sat(1.2 * z, 1.5))
-
-
-# ---------------------------------------------------------------------------------------------------------------
 # Mastering, metering, output
 
 DECIM = signal.firwin(255, 21_500.0, fs=SR, window=("kaiser", 10.0))
@@ -941,6 +661,9 @@ sp.stopPanic()
 check(!sp.isPanicPlaying, "isPanicPlaying false after stopPanic")
 out = sp.renderOffline(frames: SR / 2)
 check(maxAbs(out[12_100...]) == 0, "silent after 250 ms fade-out")
+let tail = 8192..<11_950
+err = tail.reduce(0) { max($0, abs(out[$1] - siren[(before.count + $1) % L] * (1 - Float($1 + 1) / 12_000))) }
+check(err < 0.001, "last render buffer retains the audible part of the fade (max err \(err))")
 let steps = maxStep(Array(before.suffix(2000)) + out)
 check(steps <= maxStep(siren) * 1.01, "no click across the stop (max step \(steps))")
 

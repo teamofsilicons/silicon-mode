@@ -27,8 +27,8 @@ export default function Home() {
               <span className={styles.titleSoft}>Your agents keep working.</span>
             </h1>
             <p className={styles.lede}>
-              Silicon Mode turns a half-closed MacBook into a calm, locked screen for your coding agents. It keeps the
-              Mac awake, shows every agent as a living face, and lets you answer them from your phone or the web.
+              Tilt your MacBook or leave your Mac idle for three minutes while an agent works. Silicon Mode keeps
+              your Mac awake, shows what’s happening and lets you answer questions from your phone or the web.
             </p>
             <div className={styles.ctas}>
               <ButtonLink href="/download" variant="primary" size="lg" as={Link}>
@@ -38,7 +38,7 @@ export default function Home() {
                 Sign in to the dashboard
               </ButtonLink>
             </div>
-            <p className={styles.fine}>Free · macOS 26 · Apple silicon MacBooks</p>
+            <p className={styles.fine}>Free · macOS 26 or later · Lid tilt on supported MacBooks</p>
           </div>
           <LaptopHero />
         </section>
@@ -46,8 +46,8 @@ export default function Home() {
         <section id="how" className={`page ${styles.section}`}>
           <header className={styles.sectionHead}>
             <span className={styles.kicker}>How it works</span>
-            <h2>Tilt, count, bloom, lock.</h2>
-            <p>No buttons to remember. The lid is the switch — and once you&apos;re away, only you can turn it off.</p>
+            <h2>Step away while your agents work.</h2>
+            <p>Choose when Silicon Mode starts and how long to wait before it locks.</p>
           </header>
           <Steps />
         </section>
@@ -56,7 +56,7 @@ export default function Home() {
           <header className={styles.sectionHead}>
             <span className={styles.kicker}>Faces</span>
             <h2>A screensaver that knows what your agents are doing.</h2>
-            <p>Five faces to start, each one infinite and easy on the battery. Pick one per Mac, tune it, or bring your own.</p>
+            <p>Six faces, rendered live on your Mac. These previews show the same three sample sessions in each scene.</p>
           </header>
           <FacesGallery />
         </section>

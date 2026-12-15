@@ -8,7 +8,7 @@ import os
 /// `scripts/make-sounds.py` (re-run it to change them; see that file for the sound design).
 enum UISound: String, CaseIterable, Sendable {
     case countdownStart = "countdown-start"
-    /// A countdown tick. Prefer `SoundPlayer.playTick(remaining:)`: the last three seconds get rising ticks.
+    /// A countdown tick. Prefer `SoundPlayer.playTick(remaining:)`: the last three seconds have distinct taps.
     case tick
     case enter
     case dismiss
@@ -49,10 +49,10 @@ final class SoundPlayer {
 
     /// Selectable panic sounds (ids map to Resources/Sounds/panic-<id>.wav). Each is a seamless loop.
     nonisolated static let panicSounds: [PanicSound] = [
-        PanicSound(id: "klaxon", name: "Klaxon", beat: 0.6),   // horn blasts, 1.2 s loop
-        PanicSound(id: "mistake", name: "Uh-oh", beat: 0.6),   // cartoon "uh-oh!", 1.2 s loop
-        PanicSound(id: "siren", name: "Siren", beat: 1.6),     // rising/falling wail, 1.6 s loop
-        PanicSound(id: "glitch", name: "Glitch", beat: 0.8),   // digital error stutter, 1.6 s loop
+        PanicSound(id: "klaxon", name: "Signal", beat: 0.6),
+        PanicSound(id: "mistake", name: "Bell Pair", beat: 0.6),
+        PanicSound(id: "siren", name: "Beacon", beat: 1.6),
+        PanicSound(id: "glitch", name: "Relay", beat: 0.8),
     ]
 
     nonisolated static let panicFadeIn: Double = 0.15
@@ -127,7 +127,7 @@ final class SoundPlayer {
         }
     }
 
-    /// Countdown tick for the whole seconds still remaining: 3, 2 and 1 climb towards the enter chord;
+    /// Countdown tick for the whole seconds still remaining: 3, 2 and 1 ring out a little longer;
     /// anything else plays the plain tick.
     func playTick(remaining: Int) {
         playOneShot((1...3).contains(remaining) ? "tick-\(remaining)" : UISound.tick.rawValue)
@@ -591,6 +591,7 @@ final class PanicVoice: @unchecked Sendable {
         let switchStep = Float(1 / (0.004 * sampleRate))
         var g = gain, pos = position, f = frame, loop = active
         var target: Float = 0
+        var producedAudio = false
         for i in 0..<count {
             var step = cmd.step
             target = cmd.target
@@ -610,6 +611,7 @@ final class PanicVoice: @unchecked Sendable {
             }
             if g < target { g = min(target, g + step) } else if g > target { g = max(target, g - step) }
             if g > 0, let l = loop {
+                producedAudio = true
                 out[i] = l.samples[pos] * g
                 pos += 1
                 if pos >= l.count { pos = 0 }
@@ -626,7 +628,9 @@ final class PanicVoice: @unchecked Sendable {
         frame = f
         active = loop
         let quiet = g == 0 && target == 0 && seenGeneration == cmd.generation
-        isSilence.pointee = ObjCBool(quiet)
+        // A ramp can finish partway through this buffer. Marking that whole buffer silent
+        // makes the mixer discard the audible part of the fade, cutting the alarm off early.
+        isSilence.pointee = ObjCBool(!producedAudio)
         silent.store(quiet, ordering: .releasing)
     }
 }
