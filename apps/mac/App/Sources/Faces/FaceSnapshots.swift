@@ -13,7 +13,7 @@ enum FaceSnapshots {
     private static var scenes: [SnapshotItem] {
         SceneKind.allCases.flatMap { kind in
             [("sample", SampleAgents.sessions), ("solo", [FaceBSamples.working(0)]),
-             ("active", [0, 1, 3].map { FaceBSamples.working($0) }),
+             ("active", [0, 1, 3].map { FaceBSamples.working($0) }), ("team", FaceBSamples.team),
              ("busy", (0..<6).map { FaceBSamples.working($0) }), ("empty", []),
              ("crowd", FaceBSamples.crowd), ("identities", FaceASamples.silicons)].map { name, sessions in
                 SnapshotItem(id: "scene-\(kind.id)-\(name)") {

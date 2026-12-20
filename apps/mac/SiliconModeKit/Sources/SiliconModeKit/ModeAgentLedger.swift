@@ -58,6 +58,8 @@ public struct ModeAgentLedger: Sendable {
             if s.state.isRunning { e.seenRunning = true }
             if s.state != .idle { e.lastActiveState = s.state }
             entries[s.id] = e
+            // A permission hook can arrive before the transcript identifies the child's parent.
+            for child in s.subagentIDs ?? [] { entries.removeValue(forKey: "\(s.provider):\(child)") }
         }
         for id in entries.keys where !current.contains(id) {
             entries[id]?.present = false
@@ -120,6 +122,7 @@ public struct ModeAgentLedger: Sendable {
         var s = s
         s.state = state
         s.pendingQuestions = []
+        s.subagentIDs = nil
         return s
     }
 

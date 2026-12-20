@@ -369,7 +369,9 @@ public final class HookServer: HookStateReader, @unchecked Sendable {
         let payload = CoreJSON.object(req.payload) ?? [:]
         let event = (req.event?.isEmpty == false ? req.event : nil) ?? payload.str("hook_event_name") ?? ""
         let agent = req.agent
-        guard let sid = payload.nonEmpty("session_id") ?? payload.nonEmpty("sessionId") ?? payload.nonEmpty("thread_id") else {
+        let thread = payload.nonEmpty("thread_id")
+        let session = payload.nonEmpty("session_id") ?? payload.nonEmpty("sessionId")
+        guard let sid = agent == "codex" ? thread ?? session : session ?? thread else {
             return .now(.passThrough)
         }
         let now = Date()
@@ -388,6 +390,13 @@ public final class HookServer: HookStateReader, @unchecked Sendable {
 
         var reply = Reply.now(.passThrough)
         let releasedConns: [UInt64] = lock.withLock {
+            // A delayed child stop must never change the parent's state, PID or last activity.
+            if event == "SubagentStop" {
+                guard let child = payload.nonEmpty("agent_id") else { return [] }
+                let held = store.held.values.filter { $0.sessionKey == key && $0.agentID == child }
+                for h in held { removeHeld(h.id, state: nil) }
+                return held.map(\.connID)
+            }
             var s = store.sessions[key] ?? SessionRecord(agent: agent, sessionID: sid, cwd: nil, transcriptPath: nil,
                                                          lastEvent: event, lastEventAt: now, state: .working, pid: pid)
             s.lastEvent = event
@@ -486,7 +495,7 @@ public final class HookServer: HookStateReader, @unchecked Sendable {
                 released = releaseAll(key)
                 store.sessions.removeValue(forKey: key)
                 return released
-            case "SubagentStart", "SubagentStop", "PreCompact", "PostCompact", "TaskCreated", "TaskCompleted":
+            case "SubagentStart", "PreCompact", "PostCompact", "TaskCreated", "TaskCompleted":
                 if s.state != .needsYou { s.state = .working }
             default:
                 break

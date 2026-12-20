@@ -97,13 +97,26 @@ import Foundation
         #expect(ghost?.title == "gone")
     }
 
-    @Test func ghostsDropTheirQuestions() {
+    @Test func ghostsDropTheirQuestionsAndChildren() {
         var l = ModeAgentLedger(enteredAt: Self.entry)
-        l.ingest([s("n", .needsYou, updated: 10, question: true)])
+        var parent = s("n", .needsYou, updated: 10, question: true)
+        parent.subagentIDs = ["worker"]
+        l.ingest([parent])
         #expect(l.visible.first?.pendingQuestions.count == 1)
+        #expect(l.visible.first?.subagentSummary == "1 sub-agent")
         l.ingest([])
         #expect(state(l, "n") == .finished)
         #expect(l.visible.first?.pendingQuestions.isEmpty == true)
+        #expect(l.visible.first?.subagentIDs == nil)
+    }
+
+    @Test func groupingAPermissionAfterDiscoveryReplacesTheChildTab() {
+        var l = ModeAgentLedger(enteredAt: Self.entry)
+        l.ingest([s("worker", .needsYou, question: true)])
+        var parent = s("parent", .needsYou, question: true)
+        parent.subagentIDs = ["worker"]
+        l.ingest([parent])
+        #expect(ids(l) == ["parent"])
     }
 
     @Test func disappearingNeverShownIsForgotten() {

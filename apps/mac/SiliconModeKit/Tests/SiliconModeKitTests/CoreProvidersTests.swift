@@ -5,6 +5,7 @@ import Foundation
 @Suite struct CoreCodexTests {
     static let t1 = "01a20000-aaaa-7000-8000-000000000001"
     static let t2 = "01a20000-bbbb-7000-8000-000000000002"
+    static let child = "01a20000-cccc-7000-8000-000000000003"
 
     func ctx(_ now: String, hooks: HookStateReader? = nil) -> ScanContext {
         ScanContext(now: CoreFixtures.date(now), processes: [], activeWindow: 30 * 60, idleAfter: 10 * 60, maxEvents: 10, hooks: hooks)
@@ -33,8 +34,148 @@ import Foundation
 
         let running = try #require(sessions.first { $0.nativeID == Self.t2 })
         #expect(running.state == .working)
+        #expect(running.subagentIDs == [Self.child])
         #expect(running.title == "Add rate limiting to the login endpoint")
         #expect(running.recentEvents.map(\.text) == ["You: Add rate limiting to the login endpoint", "github: search code", "Ran: go test ./..."])
+    }
+
+    @Test func helperHooksCannotLeavePhantomTabsAfterCompletion() throws {
+        let root = try CoreFixtures.copy("codex")
+        let now = CoreFixtures.date("2026-11-20T10:11:05Z")
+        let helper = "01a20000-dddd-7000-8000-000000000004"
+        var hooks = StubHooks(states: [helper, Self.child, "no-file"].map { id in
+            HookSessionState(agent: "codex", sessionID: id, cwd: "/Users/dev/code/api",
+                             transcriptPath: id == helper ? root + "/rollout-missing-\(helper).jsonl" : nil,
+                             lastEvent: "UserPromptSubmit", lastEventAt: now, state: .working, pending: [], pid: 72)
+        })
+        let host = ProcessEntry(pid: 72, ppid: 1, name: "codex", path: nil, args: ["codex", "app-server"], startTime: nil)
+        let p = CodexProvider(root: root)
+        func scan() -> [AgentSession] { p.scanNow(ScanContext(now: now, processes: [host], hooks: hooks)) }
+        var ledger = ModeAgentLedger(enteredAt: now)
+        ledger.ingest(scan())
+        #expect(ledger.visible.map(\.nativeID) == [Self.t2])
+        let parent = root + "/sessions/2026/11/20/rollout-2026-11-20T15-40-00-\(Self.t2).jsonl"
+        try CoreFixtures.append(parent, """
+        {"timestamp":"2026-11-20T10:11:04Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"t9"}}
+
+        """)
+        let ended = scan()
+        ledger.ingest(ended)
+        #expect(AgentCounts(ended).running == 0)
+        #expect(ledger.visible.map(\.state) == [.finished])
+        #expect(ledger.visible.first?.subagentIDs == nil)
+
+        hooks.states[0].pending = [AgentQuestion(id: "held", sessionID: "codex:\(helper)", provider: "codex",
+                                                kind: .permission, title: "Run tests?", createdAt: now)]
+        #expect(scan().first { $0.nativeID == helper }?.state == .needsYou)
+    }
+
+    @Test func childRolloutAndParentEventsDescribeOneChild() throws {
+        let root = try CoreFixtures.copy("codex")
+        let dir = root + "/sessions/2026/11/20/"
+        let parent = dir + "rollout-2026-11-20T15-40-00-\(Self.t2).jsonl"
+        let child = dir + "rollout-2026-11-20T15-41-00-\(Self.child).jsonl"
+        // Forked histories include a second session_meta copied from the parent.
+        try """
+        {"type":"session_meta","payload":{"id":"\(Self.child)","session_id":"\(Self.t2)","source":{"subagent":{"thread_spawn":{"parent_thread_id":"\(Self.t2)","agent_path":"/root/worker"}}}}}
+        {"type":"session_meta","payload":{"id":"\(Self.t2)","thread_source":"user"}}
+        {"timestamp":"2026-11-20T10:11:00Z","type":"event_msg","payload":{"type":"task_started","turn_id":"s1"}}
+
+        """.write(toFile: child, atomically: true, encoding: .utf8)
+        try CoreFixtures.append(parent, """
+        {"timestamp":"2026-11-20T10:11:01Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"SubAgentActivity","agent_path":"/root/worker","kind":"started"}}}
+        {"timestamp":"2026-11-20T10:11:02Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"SubAgentActivity","agent_thread_id":"second","kind":"started"}}}
+
+        """)
+        let p = CodexProvider(root: root)
+        func session() throws -> AgentSession {
+            try #require(p.scanNow(ctx("2026-11-20T10:11:30Z")).first { $0.nativeID == Self.t2 })
+        }
+        #expect(try session().subagentIDs == [Self.child, "second"])
+        try CoreFixtures.append(child, """
+        {"timestamp":"2026-11-20T10:11:03Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","phase":"final_answer"}}}
+
+        """)
+        #expect(try session().subagentIDs == ["second"])
+        try CoreFixtures.append(parent, """
+        {"timestamp":"2026-11-20T10:11:04Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"SubAgentActivity","agent_thread_id":"second","kind":"completed"}}}
+
+        """)
+        #expect(try session().subagentIDs == nil)
+        #expect(try session().state == .working)
+        try CoreFixtures.append(child, """
+        {"timestamp":"2026-11-20T10:11:05Z","type":"event_msg","payload":{"type":"task_started","turn_id":"s2"}}
+
+        """)
+        #expect(try session().subagentIDs == [Self.child])
+        try CoreFixtures.append(parent, """
+        {"timestamp":"2026-11-20T10:11:06Z","type":"event_msg","payload":{"type":"turn_aborted"}}
+        {"timestamp":"2026-11-20T10:11:08Z","type":"event_msg","payload":{"type":"task_started","turn_id":"t10"}}
+
+        """)
+        #expect(try session().subagentIDs == nil)
+    }
+
+    @Test func childPermissionStaysAnswerableUnderMainSession() throws {
+        let root = try CoreFixtures.copy("codex")
+        let at = CoreFixtures.date("2026-11-20T10:11:10Z")
+        let q = AgentQuestion(id: "child-hook", sessionID: "codex:\(Self.child)", provider: "codex", kind: .permission,
+                              title: "Run tests?", createdAt: at)
+        let hooks = StubHooks(states: [.init(agent: "codex", sessionID: Self.child, cwd: nil, transcriptPath: nil,
+                                             lastEvent: "PermissionRequest", lastEventAt: at, state: .needsYou,
+                                             pending: [q], pid: nil)])
+        let sessions = CodexProvider(root: root).scanNow(ctx("2026-11-20T10:11:11Z", hooks: hooks))
+        #expect(sessions.count == 2)
+        let main = try #require(sessions.first { $0.nativeID == Self.t2 })
+        #expect(main.state == .needsYou)
+        #expect(main.pendingQuestions.first?.id == q.id)
+        #expect(main.pendingQuestions.first?.sessionID == main.id)
+        #expect(main.pendingQuestions.first?.answerable == true)
+    }
+
+    @Test func sharedHostAndFileTouchesCannotKeepAQuietTurnRunning() throws {
+        let root = try CoreFixtures.copy("codex")
+        let p = CodexProvider(root: root)
+        let now = CoreFixtures.date("2026-11-20T10:25:00Z")
+        let host = ProcessEntry(pid: 72, ppid: 1, name: "codex", path: nil, args: ["codex", "app-server"], startTime: nil)
+        let context = ScanContext(now: now, processes: [host])
+        #expect(AgentCounts(p.scanNow(context)).running == 0)
+        let path = root + "/sessions/2026/11/20/rollout-2026-11-20T15-40-00-\(Self.t2).jsonl"
+        try CoreFixtures.append(path, """
+        {"timestamp":"2026-11-20T10:24:50Z","type":"event_msg","payload":{"type":"task_started","turn_id":"new"}}
+        {"timestamp":"2026-11-20T10:24:51Z","type":"event_msg","payload":{"type":"task_complete","turn_id":"t9"}}
+        {"timestamp":"2026-11-20T10:24:52Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","phase":"commentary"}}}
+
+        """)
+        #expect(AgentCounts(p.scanNow(context)).working == 1)
+        try CoreFixtures.append(path, """
+        {"timestamp":"2026-11-20T10:24:53Z","type":"response_item","payload":{"type":"message","role":"assistant","phase":"final_answer"}}
+
+        """)
+        #expect(AgentCounts(p.scanNow(context)).finished == 1)
+    }
+
+    @Test func delegatedWorkKeepsAQuietParentActiveUntilItStops() throws {
+        let root = try CoreFixtures.copy("codex")
+        let p = CodexProvider(root: root)
+        let dir = root + "/sessions/2026/11/20/"
+        try CoreFixtures.append(dir + "rollout-2026-11-20T15-41-00-\(Self.child).jsonl", """
+        {"timestamp":"2026-11-20T10:24:30Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"CommandExecution","command":"make"}}}
+
+        """)
+        let working = p.scanNow(ctx("2026-11-20T10:24:31Z")).filter { $0.state.isRunning }
+        #expect(working.map(\.nativeID) == [Self.t2])
+        #expect(working.first?.subagentIDs == [Self.child])
+        try CoreFixtures.append(dir + "rollout-2026-11-20T15-40-00-\(Self.t2).jsonl", """
+        {"timestamp":"2026-11-20T10:24:32Z","type":"event_msg","payload":{"type":"item_completed","item":{"type":"AgentMessage","phase":"commentary"}}}
+
+        """)
+        let hooks = StubHooks(states: [.init(agent: "codex", sessionID: Self.t2, cwd: nil, transcriptPath: nil,
+                                             lastEvent: "Stop", lastEventAt: CoreFixtures.date("2026-11-20T10:24:32.1Z"),
+                                             state: .finished, pending: [], pid: nil)])
+        let ended = p.scanNow(ctx("2026-11-20T10:24:33Z", hooks: hooks))
+        #expect(AgentCounts(ended).running == 0)
+        #expect(ended.first { $0.nativeID == Self.t2 }?.state == .finished)
     }
 
     @Test func finishedGoesIdleAndStaleWorkDropsOut() throws {
@@ -107,6 +248,20 @@ import Foundation
 @Suite struct CoreOpenCodeTests {
     static var info: JSONObject { ["id": "ses_1", "title": "Fix login", "location": ["directory": "/Users/dev/code/web"],
                                    "time": ["created": 1_795_168_800_000.0, "updated": 1_795_168_860_000.0, "busy": 1_795_168_800_100.0]] }
+
+    @Test func onlyActiveOrBusyChildSessionsShareTheParent() throws {
+        let parent = try #require(OCInfo(Self.info))
+        var busy = parent
+        busy.parentID = parent.id
+        busy.id = "busy"
+        var done = busy
+        done.id = "done"
+        done.idle = done.updated
+        var active = done
+        active.id = "active"
+        let children = OCInfo.activeChildren([parent, busy, done, active], active: [parent.id, active.id])
+        #expect(children == [parent.id: ["active", "busy"]])
+    }
 
     @Test func messagesBecomeEvents() throws {
         let info = try #require(OCInfo(Self.info))

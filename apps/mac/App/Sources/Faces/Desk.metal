@@ -83,13 +83,19 @@ float4 terminal(float2 p, Quad a, Frame f, Tex atlas) {
     }
     float diameter=shortRow?43.:b.x<190.?67.:77.;
     float cy=shortRow?66.:95.;
-    float2 logo=float2(p.x,y-cy);
+    float split=a.tint.w>0.?min(129.,b.x*.46):0.;
+    float2 logo=float2(p.x+split,y-cy);
     ink(c,tint,.14*glow(logo,diameter*.78));
     over(c,mark(atlas,a,logo,diameter));
     float labelY=shortRow?103.:148.;
-    float w=min(298.,b.x*1.86);
-    over(c,title(atlas,a,float2(p.x,y-labelY),shortRow?145.:183.));
-    over(c,title(atlas,a,float2(p.x,y-labelY-(shortRow?24.:31.)),w,1)*.99);
+    float w=min(298.,(b.x-split)*1.86);
+    over(c,title(atlas,a,float2(logo.x,y-labelY),min(w,shortRow?145.:183.)));
+    over(c,title(atlas,a,float2(logo.x,y-labelY-(shortRow?24.:31.)),w,1)*.99);
+    if(split>0.) {
+        float2 q=float2(p.x,y-(shortRow?90.:122.));
+        box(c,q,float2(.7,shortRow?45.:76.),.7,tint,.45);
+        childPanes(c,q-float2(split,0.),float2(split*.92,shortRow?47.:74.),a,atlas);
+    }
     if(f.flags.y>0. && y>(shortRow?146.:218.)) {
         float start=shortRow?149.:219.;
         float lh=shortRow?17.:26.;

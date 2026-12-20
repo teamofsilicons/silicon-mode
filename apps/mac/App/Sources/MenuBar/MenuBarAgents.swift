@@ -62,7 +62,7 @@ struct AgentRowModel: Equatable {
         let providerName = ProviderCatalog.info(for: s.provider).name
         title = s.title.isEmpty ? (s.projectName ?? providerName) : s.title
         let context = s.identity?.handle ?? s.projectName ?? providerName
-        subtitle = [context, s.recentEvents.last?.text].compactMap { $0 }.joined(separator: " · ")
+        subtitle = [context, s.subagentSummary, s.recentEvents.last?.text].compactMap { $0 }.joined(separator: " · ")
         switch s.state {
         case .connected:
             elapsed = nil
@@ -170,7 +170,7 @@ struct AgentRow: View, Equatable {
             }
             .buttonStyle(.plain)
             .onHover { h in withAnimation(MB.Motion.hover) { hover = h } }
-            .accessibilityLabel([row.title, row.state.label, row.elapsed].compactMap { $0 }.joined(separator: ", "))
+            .accessibilityLabel([row.title, row.state.label, row.elapsed, row.subtitle].compactMap { $0 }.joined(separator: ", "))
             .accessibilityHint(expanded ? "Hides recent events" : "Shows recent events")
 
             if expanded {

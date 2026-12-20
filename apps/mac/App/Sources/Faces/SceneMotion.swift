@@ -127,6 +127,40 @@ struct PuckTable {
     }
 }
 
+/// A light puck follows a moving anchor on a damped spring. It can't change its parent's momentum.
+struct PuckTether {
+    let id: String
+    var center = SIMD2<Double>.zero
+    private var velocity = SIMD2<Double>.zero
+    private var placed = false
+
+    init(id: String) { self.id = id }
+
+    mutating func advance(_ dt: Double, parent: PuckTable.Puck, radius: Double,
+                          limit: PuckTable.Point, angle: Double) {
+        let axis = PuckTable.Point(cos(angle), sin(angle))
+        let anchor = parent.center + axis * (2.4 * radius)
+        let bound = limit + radius * 0.6
+        if !placed || simd_distance(center, parent.center) > 4 * radius {
+            center = anchor
+            velocity = parent.velocity
+            placed = true
+        }
+        velocity += ((anchor - center) * 75 - velocity * 10) * dt
+        center += velocity * dt
+        for i in 0..<2 where abs(center[i]) > bound[i] {
+            center[i] = copysign(bound[i], center[i])
+            velocity[i] *= -0.65
+        }
+        let gap = center - parent.center
+        if simd_length(gap) < radius * 1.58 {
+            let outward = simd_length(gap) > 0.001 ? normalize(gap) : axis
+            center = simd_clamp(parent.center + outward * (radius * 1.58), -bound, bound)
+            velocity -= min(0, dot(velocity - parent.velocity, outward)) * outward
+        }
+    }
+}
+
 /// Orthographic projection of a Kepler ellipse. The planet is at a focus, so the
 /// orbit's center is offset by a·e. The path renderer consumes the same four parameters.
 struct SatelliteOrbit {

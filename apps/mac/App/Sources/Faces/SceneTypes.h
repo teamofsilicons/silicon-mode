@@ -7,6 +7,7 @@ struct Frame {
     float4 display, stats, flags, style, light;
 };
 struct Quad {
+    // tint.rgb is the session color. tint.w holds its active child count.
     float4 rect, tag, motion, tint, detail, marker;
 };
 struct Vertex {
@@ -78,6 +79,29 @@ inline float4 decal(Tex atlas, float2 p, float2 extent, float2 center, float2 so
 }
 inline float4 mark(Tex atlas,Quad a,float2 p,float diameter) {
     return decal(atlas,p,float2(diameter*1.154),float2(128,a.tag.y*256+128),float2(240));
+}
+// A split terminal for each child, inside the parent's screen on Desk and Night Shift.
+inline void childPanes(thread float4 &c,float2 p,float2 b,Quad a,Tex atlas) {
+    if(any(abs(p)>b))return;
+    int n=min(4,int(a.tint.w));
+    int rows=n>2?2:1;
+    int row=clamp(int((p.y/b.y+1.)*.5*rows),0,rows-1);
+    int cols=min(2,n-row*2);
+    float2 cells=float2(cols,rows);
+    float2 cell=(p/b+1.)*.5*cells;
+    int i=row*2+int(cell.x);
+    float2 size=b/cells;
+    float2 q=(fract(cell)*2.-1.)*size;
+    float h=min(size.x,size.y);
+    float3 tint=mix(a.tint.rgb,float3(1.),.32);
+    box(c,q,size-1.7,3.,tint,.54);
+    box(c,q,size-2.8,2.2,float3(.031,.046,.084));
+    over(c,mark(atlas,a,q+float2(size.x*.46,0),h*.82));
+    float2 bar=q-float2(.05*size.x,0.);
+    for(int j=-1;j<=1;j++) {
+        float len=size.x*(.41+.19*sin(a.motion.x*3.+i*4.+j*2.));
+        box(c,bar-float2(len*.5,j*h*.24),float2(len*.5,max(.73,.048*h)),.65,tint,j==0?.98:.68);
+    }
 }
 inline float4 title(Tex atlas,Quad a,float2 p,float width,int line=0) {
     float cy=line==0?44.:line==1?128.:212.;

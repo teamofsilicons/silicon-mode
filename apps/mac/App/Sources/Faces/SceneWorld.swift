@@ -37,6 +37,8 @@ final class SceneWorld {
         var hasPosition = false
         var direction: Float = 0
         var bend: Float = 0
+        var childCount = 0
+        var tethers: [PuckTether] = []
         var stateCode: Float {
             switch state {
             case .working, .connected: 0
@@ -84,6 +86,13 @@ final class SceneWorld {
         }
         for i in players.indices {
             guard let s = byID[players[i].id] else { continue }
+            let children = s.subagentIDs ?? []
+            players[i].childCount = children.count
+            if kind == .bounce {
+                // Four companions per parent keep all six families inside Metal's 4 KB inline buffer.
+                let old = players[i].tethers
+                players[i].tethers = children.prefix(4).map { id in old.first { $0.id == id } ?? PuckTether(id: id) }
+            }
             if players[i].state != s.state {
                 players[i].changed = now
                 players[i].state = s.state
@@ -153,6 +162,27 @@ final class SceneWorld {
         }
     }
 
+    private func bounce(_ seconds: Double) {
+        table.layout(slots: slots, size: SIMD2<Double>(size), radius: 62 * puckSize)
+        guard players.contains(where: { !$0.tethers.isEmpty }) else { table.advance(seconds); return }
+        let steps = max(1, Int(ceil(seconds * 90)))
+        let dt = seconds / Double(steps)
+        for _ in 0..<steps {
+            table.advance(dt)
+            for i in players.indices where !players[i].tethers.isEmpty {
+                let puck = table.pucks[i]
+                // Fan out behind the parent, turning into the playfield near a wall.
+                let direction = -puck.center / table.limit - 0.42 * puck.velocity / max(1, simd_length(puck.velocity))
+                let middle = atan2(direction.y, direction.x)
+                let half = Double(players[i].tethers.count - 1) * 0.5
+                for j in players[i].tethers.indices {
+                    players[i].tethers[j].advance(dt, parent: puck, radius: table.radius, limit: table.limit,
+                                                  angle: middle + (Double(j) - half) * 0.7)
+                }
+            }
+        }
+    }
+
     func frame(width: Int, height: Int, time: Double, date: Date, reduced: Bool, quads: inout [SceneQuad]) -> SceneFrame {
         let pixels = Pair(Float(width), Float(height))
         let next = pixels / max(0.001, min(pixels.y / 1000, pixels.x / 1260))
@@ -168,10 +198,7 @@ final class SceneWorld {
         let span = min(delta, 11.25 / speed)
         let steps = kind == .koi ? max(1, Int((span * speed * 80).rounded(.up))) : 1
         for _ in 0..<steps { tick(span / Double(steps)) }
-        if kind == .bounce {
-            table.layout(slots: slots, size: SIMD2<Double>(size), radius: 62 * puckSize)
-            table.advance(span * speed)
-        }
+        if kind == .bounce { bounce(span * speed) }
         previous = time
         let localTime = Calendar.current.dateComponents([.hour, .minute], from: date)
         let minutes = Float((localTime.hour ?? 0) * 60 + (localTime.minute ?? 0))
@@ -206,6 +233,21 @@ final class SceneWorld {
         }
         quads.removeAll(keepingCapacity: true)
         quads.append(SceneQuad(rect: Four(0, 0, size.x/2, size.y/2)))
+        if kind == .bounce {
+            // Paint threads behind all parents. Each child uses its parent's atlas row and color.
+            for i in players.indices {
+                let from = Pair(table.pucks[i].center)
+                let r = Float(table.radius)
+                for (j, child) in players[i].tethers.enumerated() {
+                    let to = Pair(child.center)
+                    let center = (from + to) * 0.5
+                    let extent = abs(to - from) * 0.5 + r * 0.8
+                    quads.append(SceneQuad(rect: Four(center.x, center.y, extent.x, extent.y),
+                                           tag: Four(2, Float(i), 0, Float(j)), tint: Self.palette[players[i].variant],
+                                           detail: Four(0, 0, r, 0), marker: Four(from.x, from.y, to.x, to.y)))
+                }
+            }
+        }
         for i in players.indices {
             let a = players[i]
             let v = a.variant
@@ -214,6 +256,7 @@ final class SceneWorld {
             quad.motion = Four(Float(a.phase.truncatingRemainder(dividingBy: 3600)),
                                Float(time - a.event), Float(time - a.changed), a.running)
             quad.tint = Self.palette[v]
+            quad.tint.w = Float(a.childCount)
             switch kind {
             case .bounce:
                 let puck = table.pucks[i]

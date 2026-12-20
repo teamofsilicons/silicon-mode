@@ -431,6 +431,9 @@ struct AgentsPieceRow: View {
                 }
                 HStack(spacing: 6) {
                     HUDStatePill(state: session.state)
+                    if let summary = session.subagentSummary {
+                        Text(summary).font(.subheadline).foregroundStyle(.secondary).fixedSize()
+                    }
                     if let sub = subtitle {
                         Text(sub)
                             .font(.subheadline)

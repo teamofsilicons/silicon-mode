@@ -3,6 +3,37 @@ using namespace face;
 
 namespace tube {
 constant float3 green=float3(.29,1.,.77);
+
+float4 companion(float2 p,Quad a,Frame f,Tex atlas) {
+    float scale=62./a.detail.z;
+    float2 end=(a.marker.zw-a.marker.xy)*scale;
+    float2 q=(p-a.marker.xy)*scale;
+    float span=max(1.,length(end));
+    float2 axis=end/span;
+    float along=dot(q,axis);
+    float u=saturate((along-58.)/max(1.,span-80.));
+    float slack=1.-smoothstep(100.,192.,span);
+    float phase=f.light.x*3.4+a.tag.w*2.3;
+    // Slack bows out. A stretched strand narrows and straightens.
+    float bow=slack*(13.+5.*sin(phase))*sin(pi*u);
+    float across=dot(q,float2(-axis.y,axis.x))-bow;
+    float3 tint=a.tint.rgb;
+    float4 c=0.;
+    if(along>52. && along<span) {
+        float pulse=fall(.12,u-fract(phase*.25));
+        ink(c,tint,.34*fall(6.,across));
+        ink(c,mix(tint,float3(1.),.24+.7*pulse),coverage(abs(across)-1.05-.58*slack));
+        ink(c,float3(1.),pulse*fall(2.6,across));
+    }
+    float2 d=q-end;
+    float r=length(d);
+    ink(c,tint,.31*fall(6.,r-21.));
+    disc(c,d,22.,float3(.012,.025,.039));
+    ink(c,mix(tint,float3(1.),.38),coverage(abs(r-21.5)-1.55));
+    over(c,mark(atlas,a,d,31.));
+    return c;
+}
+
 float dotTime(float2 p,Frame f) {
     if(any(abs(p)>float2(320,105)))return 0.;
     float2 id=floor(p/6.);
@@ -114,6 +145,7 @@ fragment float4 SMBounce(SCENE_INPUT) {
         }
         return solid(signal);
     }
+    if(a.tag.x==2.)return tube::companion(P,a,f,atlas);
     float r=a.detail.z;
     float2 d=p*(62./r);
     float3 tint=signal(a);
@@ -130,11 +162,20 @@ fragment float4 SMBounce(SCENE_INPUT) {
     ink(c,tint,.87*fall(1.7,rad-60.)*strength);
     ink(c,float3(.013,.021,.029),coverage(rad-53.));
     ink(c,mix(tint,float3(1),.34),coverage(abs(rad-53.)-1.95));
-    over(c,mark(atlas,a,d,92.5));
+    float4 logo=mark(atlas,a,d,92.5);
+    if(a.tag.z==2.)logo.rgb*=.55;
+    over(c,logo);
     float2 indicator=d-float2(35.,-34.);
-    disc(c,indicator,12.,float3(.019,.025,.044));
-    ink(c,signal(a),coverage(abs(length(indicator)-11.)-1.1));
-    ink(c,signal(a),stamp(indicator,a));
+    float3 dark=float3(.019,.025,.044);
+    if(a.tag.z==2.) {
+        disc(c,indicator,21.,dark);
+        disc(c,indicator,18.,tint);
+        ink(c,dark,stamp(indicator*.54,a));
+    } else {
+        disc(c,indicator,12.,dark);
+        ink(c,tint,coverage(abs(length(indicator)-11.)-1.1));
+        ink(c,tint,stamp(indicator,a));
+    }
     if(f.flags.x>.5) {
         float2 offset=d-float2(0,83.);
         ink(c,float3(.004,.008,.011),.66*glow(offset*float2(.157,1.),11.)*(1.-smoothstep(104.,153.,abs(d.x))));
