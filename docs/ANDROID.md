@@ -137,8 +137,13 @@ screen; with "Remove animations" (animator scale 0) everything falls back to sta
 
 ## Release
 
-**Release signing is not configured.** `./gradlew assembleRelease` (R8 minify + resource shrink)
-produces an *unsigned* APK unless these are set:
+`scripts/build-mobile.sh android` runs the JVM tests and writes, into `dist/`:
+`SiliconMode-android-<version>.apk` (release: R8 minify + resource shrink, signed),
+`…-debug.apk` (debug-signed; also accepts sign-in links delivered over adb) and `….aab` (for Play).
+Install on a phone with `adb install -r dist/SiliconMode-android-0.1.0.apk`. The release and debug
+builds have different signatures, so uninstall one before installing the other.
+
+Signing: `./gradlew assembleRelease` signs only when these are set, otherwise the APK is unsigned:
 
 ```sh
 export SILICON_MODE_ANDROID_KEYSTORE_PATH=/path/to/release.p12
@@ -148,9 +153,15 @@ export SILICON_MODE_ANDROID_KEY_PASSWORD=…
 ./gradlew assembleRelease bundleRelease
 ```
 
-Keep the keystore out of the repo (Ring keeps its key in a gitignored `secrets/`). Before a store
-release also: bump `versionCode`/`versionName`, publish `assetlinks.json` with the release
-certificate's SHA-256, and test the bounce page on a real device.
+The release key (PKCS#12, RSA 4096, alias `silicon-mode`, created 2026-11-28) and a file exporting
+those variables live in `~/.silicon-mode-secrets/` on the build Mac (`android-release.p12`,
+`android-release.env`, 0600), never in the repo. Back them up: losing the key means a Play listing
+can't be updated without an upload-key reset. Release certificate SHA-256 (public; it is in
+`web/public/.well-known/assetlinks.json` next to the debug key's):
+`59:C6:66:86:80:BD:DB:1F:E7:9D:B9:56:6E:98:B8:CB:26:01:1F:1F:FF:7B:06:59:FA:F7:0D:A5:E6:56:02:FA`.
+If Play App Signing is used, add Play's app-signing certificate to `assetlinks.json` too.
+
+Before a store release also bump `versionCode`/`versionName` and test the bounce page on a real device.
 
 ## Needs from other modules
 

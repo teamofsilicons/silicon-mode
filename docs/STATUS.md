@@ -8,8 +8,8 @@
 | Backend | Silicon Cell `silicon-mode` (`backend/`) | Live: schema, RLS, RPCs, realtime, 15-min retention job, raised limits |
 | Accounts app | Draft Silicon App `silicon-mode` | Sign-in configured (email, Google, Apple, passkey; public client; redirects) |
 | Web | https://mode.teamofsilicons.com (`web/`, Vercel) | Live: landing, dashboard (`/app`, demo at `/app?demo`), native sign-in bounce pages, `/download` |
-| iPhone app | `apps/ios` (SwiftUI, iOS 26) | Builds; verified in the simulator against the live backend |
-| Android app | `apps/android` (Kotlin/Compose) | Builds; verified on the emulator against the live backend (no phone was attached over USB) |
+| iPhone app | `apps/ios` (SwiftUI, iOS 26) | Verified in the simulator against the live backend. Device build (dev-signed IPA, `scripts/build-mobile.sh ios`) made 2026-11-28; not yet run on a real phone |
+| Android app | `apps/android` (Kotlin/Compose) | Verified on the emulator against the live backend. Signed release APK + AAB (`scripts/build-mobile.sh android`) made 2026-11-28; not yet run on a real phone |
 | Ecosystem fixes | `docs/PROBLEMS.md` | 14 problems logged; PRs teamofsilicons/silicon-cells#2, #3, #4 |
 
 ## Try it
@@ -124,7 +124,10 @@
 - The countdown digits were not seen live with a real lid tilt in this round.
 - **Push notifications** to phones (needs APNs/FCM + a cell trigger) — not built.
 - **Marketplace faces / local silicon** — out of scope for tonight (spec says later).
-- Android release signing and iOS App Store upload are not configured.
+- Phone apps not yet run on real devices (device builds are in `dist/`, see `docs/IOS.md` / `docs/ANDROID.md`).
+  iOS App Store / TestFlight upload is not set up (needs an App Store Connect app record); the Android
+  release key exists but nothing is on Play. The release key's fingerprint is in `assetlinks.json` but
+  the web app has not been redeployed since.
 
 ## Decisions for you
 
