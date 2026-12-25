@@ -24,7 +24,7 @@ enum OverlaySnapshots {
         var items: [SnapshotItem] = [
             SnapshotItem(id: "overlay.countdown") { AnyView(countdown(elapsed: SnapshotHarness.time ?? 2.35)) },
             SnapshotItem(id: "overlay.countdown.strip", size: CGSize(width: 1512, height: 442)) {
-                AnyView(countdownStrip(elapsed: SnapshotHarness.time ?? 2.35))
+                AnyView(countdown(elapsed: SnapshotHarness.time ?? 2.35).frame(height: 442, alignment: .top).clipped())
             },
             SnapshotItem(id: "overlay.enter") { AnyView(enter(at: pin(0.55))) },
             SnapshotItem(id: "overlay.enter.gather") { AnyView(enter(at: pin(0.2))) },
@@ -97,16 +97,23 @@ enum OverlaySnapshots {
         return root(preview)
     }
 
-    private static func countdownStrip(elapsed: Double, visible: Bool = true,
-                                       exit: OverlayStage.CountdownExit = .retract) -> some View {
+    private static func countdownStrip(elapsed: Double) -> some View {
         let stripH = (screen.height * 0.45).rounded()
+        // Catch an inverted mask or a seam at the panel boundary in the snapshot harness.
+        assert([CountdownBlurNSView.opacityMask, CountdownBlurNSView.radiusMask].allSatisfy { mask in
+            guard let cg = mask.cgImage(forProposedRect: nil, context: nil, hints: nil) else { return false }
+            let pixels = NSBitmapImageRep(cgImage: cg)
+            return pixels.colorAt(x: 0, y: 0)?.alphaComponent == 1
+                && pixels.colorAt(x: 0, y: pixels.pixelsHigh - 2)?.alphaComponent == 0
+        })
+        let stage = OverlayStage()
+        stage.countdownDigit = CountdownView.digit(max(0, 5 - elapsed))
+        CountdownNumber.preload(height: stripH, scale: 2)
         let backdrop = FakeDesktop()
             .frame(width: screen.width, height: screen.height)
-        return CountdownView(stage: OverlayStage(), preview: CountdownPreview(
-            remaining: max(0, 5 - elapsed), duration: 5,
-            counts: AgentCounts(SampleAgents.sessions),
-            backdrop: AnyView(backdrop), showsButton: true, visible: visible, exit: exit))
-        .frame(width: screen.width, height: stripH)
+        return CountdownView(stage: stage, previewDesktop: AnyView(backdrop))
+            .environment(\.displayScale, 2)
+            .frame(width: screen.width, height: stripH)
     }
 
     private static func countdown(elapsed: Double) -> some View {
@@ -122,8 +129,8 @@ enum OverlaySnapshots {
         stage.enterStartedAt = Date().addingTimeInterval(-t)
         return ZStack(alignment: .top) {
             FakeDesktop()
-            countdownStrip(elapsed: 5, visible: t < 0.3, exit: .handoff)
-                .opacity(t < 0.5 ? 1 : max(0, 1 - (t - 0.5) / 0.4))
+            countdownStrip(elapsed: 5)
+                .opacity(1 - OverlayMotion.easeInOut.value(at: min(1, t / 0.5)))
             SiliconModeRootView(stage: stage, displayID: 1, preview: SiliconModePreview(faceID: "bounce"))
         }
         .frame(width: screen.width, height: screen.height)

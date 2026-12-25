@@ -15,6 +15,9 @@ public struct ModeSettings: Codable, Equatable, Sendable {
     public var thresholdAngle: Double = 75
     /// Countdown shown before entering (seconds). 0 enters immediately.
     public var countdownSeconds: Double = 5
+    /// Lid entry waits until nobody has typed, used the pointer or moved the lid for this long, so
+    /// using the Mac with the lid low (lying down) doesn't start it. 0 starts once the lid is steady.
+    public var tiltIdleSeconds: Double = 10
     /// Require an agent for lid entry. Inactivity always requires a running agent.
     public var requireAgentsRunning = true
     /// Seconds the lid must stay above the threshold before auto-entry re-arms after an exit/cancel.
@@ -94,6 +97,7 @@ public struct ModeSettings: Codable, Equatable, Sendable {
         v("entryTriggers", \.entryTriggers)
         v("thresholdAngle", \.thresholdAngle)
         v("countdownSeconds", \.countdownSeconds)
+        v("tiltIdleSeconds", \.tiltIdleSeconds)
         v("requireAgentsRunning", \.requireAgentsRunning)
         v("rearmSeconds", \.rearmSeconds)
         v("graceSeconds", \.graceSeconds)
@@ -141,6 +145,7 @@ public struct ModeSettings: Codable, Equatable, Sendable {
         var s = self
         s.thresholdAngle = min(max(s.thresholdAngle, 20), 140)
         s.countdownSeconds = min(max(s.countdownSeconds, 0), 60)
+        s.tiltIdleSeconds = min(max(s.tiltIdleSeconds, 0), 60)
         s.rearmSeconds = min(max(s.rearmSeconds, 0), 3600)
         s.graceSeconds = min(max(s.graceSeconds, 0), 3600)
         s.panicRatio = min(max(s.panicRatio, 0.3), 0.99)

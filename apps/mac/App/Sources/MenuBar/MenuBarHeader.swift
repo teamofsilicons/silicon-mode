@@ -7,6 +7,7 @@ struct HeaderState: Equatable, Sendable {
         case ready
         case eitherTrigger
         case inactivity
+        case handsFree(HandsFreeActivity)
         case autoOff
         case paused(Date)
         /// After an exit/cancel; seconds until re-armed (nil while the lid is still down).
@@ -48,8 +49,12 @@ extension HeaderState {
                 mode = .off(.autoOff)
             } else if let p = model.autoPausedUntil {
                 mode = .off(.paused(p))
+            } else if let activity = model.handsFreeActivity {
+                mode = .off(.handsFree(activity))
             } else if !s.entryTriggers.tiltEnabled || (model.sensorAvailability != .available && model.simulatedAngle == nil) {
                 mode = .off(s.entryTriggers.inactivityEnabled ? .inactivity : .noSensor)
+            } else if model.lidLowInUse {
+                mode = .off(.inactivity)
             } else if !model.armed {
                 mode = .off(s.entryTriggers.inactivityEnabled ? .inactivity : .rearming(model.rearmRemaining))
             } else {
@@ -189,6 +194,7 @@ private struct StatusLine: View {
         .foregroundStyle(Theme.textSecondary)
         .monospacedDigit()
         .lineLimit(1)
+        .minimumScaleFactor(0.86)
         .animation(MB.Motion.digit, value: state.mode)
     }
 
@@ -201,6 +207,16 @@ private struct StatusLine: View {
             return Text("Off · below \(strong("\(Int(state.threshold))°")) or \(strong("3 min")) idle")
         case .off(.inactivity):
             return Text("Off · after \(strong("3 min")) idle with agents")
+        case .off(.handsFree(.whatsAppCall)):
+            return Text("WhatsApp call · auto-entry waits")
+        case .off(.handsFree(.callOrMeeting)):
+            return Text("Call or meeting · auto-entry waits")
+        case .off(.handsFree(.video)):
+            return Text("Video playing · auto-entry waits")
+        case .off(.handsFree(.camera)):
+            return Text("Camera in use · auto-entry waits")
+        case .off(.handsFree(.screenInUse)):
+            return Text("Screen in use · auto-entry waits")
         case .off(.autoOff):
             return Text("Off · auto-entry is turned off")
         case .off(.paused(let d)):

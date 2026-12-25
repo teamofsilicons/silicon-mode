@@ -4,8 +4,12 @@ import Foundation
 /// read back `phase` and the emitted `ModeEvent`s. All times are monotonic seconds.
 ///
 /// Rules (understanding.md):
-/// - Lid below threshold, *stable*, agents running, auto-entry armed → countdown.
-/// - Three minutes without input while an agent runs or a Silicon is connected → countdown. Resuming input cancels it.
+/// - Lid below threshold, *stable*, agents running, auto-entry armed, and nobody has touched the Mac
+///   or moved the lid for `tiltIdleSeconds` → countdown.
+/// - Using the Mac with the lid low (lying down) makes that angle a posture, not a tilt: lid entry
+///   then waits as long as inactivity does, until the lid comes up or is lowered clearly further.
+/// - Input, a call, a meeting or video cancels an automatic countdown.
+/// - Three minutes without input, a call, a meeting or video while an agent runs → countdown.
 /// - Countdown completes → Silicon Mode; the stable angle at entry is the "Silicon Mode angle".
 /// - A declined tilt re-arms after the lid is back up for `rearmSeconds`.
 /// - During grace, turn off without a PIN. Lifting the lid also ends a tilt session.
@@ -62,7 +66,7 @@ public struct ModeEngine: Sendable {
         case restoreLocked
     }
 
-    public enum CancelReason: Equatable, Sendable { case userDeclined, lidRaised, inputResumed, agentsStopped, disabled, sleep }
+    public enum CancelReason: Equatable, Sendable { case userDeclined, lidRaised, inputResumed, handsFreeActivity, agentsStopped, disabled, sleep }
     public enum ExitReason: Equatable, Sendable { case turnedOff, lidRaised, unlocked }
     public enum PanicEnd: Equatable, Sendable { case lidReopened, settled }
 
@@ -79,6 +83,12 @@ public struct ModeEngine: Sendable {
     }
 
     // MARK: Tunables (not user-facing)
+    /// Input this recent counts as somebody using the Mac right now.
+    public var inputNowSeconds = 1.0
+    /// Use this long after the lid went low is a posture. Earlier, it's the end of tilting the lid.
+    public var lowUseSeconds = 10.0
+    /// Lowering a lid in use this much further is a new tilt.
+    public var retiltDegrees = 10.0
     public var stabilityWindow = 0.7
     public var stabilityTolerance = 2.0
     /// Hysteresis above the threshold before we treat the lid as "back up".
@@ -111,7 +121,14 @@ public struct ModeEngine: Sendable {
     public var settings: ModeSettings
 
     private var aboveSince: Double?
+    /// The lid has been below the trigger angle since then (nil while it's up).
+    private var lowSince: Double?
+    private var lidMovedAt: Double = -.infinity
+    private var handsFreeAt: Double = -.infinity
+    /// The low angle somebody uses the Mac at.
+    private var inUseAngle: Double?
     private var idleEligibleAfter: Double = -.infinity
+    private var wasHandsFree = false
     private var sleeping = false
     private var wakeSuppressUntil: Double = -.infinity
     private var pausedUntil: Double?
@@ -128,6 +145,11 @@ public struct ModeEngine: Sendable {
     // MARK: Derived
 
     public var currentAngle: Double? { sampler.latest }
+
+    /// The lid is below the trigger angle, so lid entry depends on what the user does.
+    public var lidIsLow: Bool { lowSince != nil }
+    /// Somebody uses the Mac with the lid low: lid entry waits as long as inactivity does.
+    public var lidLowInUse: Bool { inUseAngle != nil }
 
     public func countdownRemaining(now: Double) -> Double? {
         if case .countdown(let s, let d, _) = phase { return max(0, d - (now - s)) }
@@ -157,7 +179,7 @@ public struct ModeEngine: Sendable {
     /// active agents (working, waiting on the user or connected).
     @discardableResult
     public mutating func update(now: Double, angle: Double?, agentsRunning: Int,
-                                idleSeconds: TimeInterval? = nil) -> [ModeEvent] {
+                                idleSeconds: TimeInterval? = nil, handsFreeActivity: HandsFreeActivity? = nil) -> [ModeEvent] {
         lastNow = now
         var events: [ModeEvent] = []
         if let angle {
@@ -168,6 +190,8 @@ public struct ModeEngine: Sendable {
         }
         let threshold = settings.thresholdAngle
         let a = angle
+
+        trackLowUse(now: now, angle: angle, idleSeconds: idleSeconds, handsFree: handsFreeActivity != nil)
 
         // Re-arm tracking: lid continuously above threshold (+hysteresis).
         if let a {
@@ -185,14 +209,20 @@ public struct ModeEngine: Sendable {
 
         let automatic = settings.autoEnterEnabled && !sleeping && now >= wakeSuppressUntil
             && !isAutoEntryPaused(now: now) && !held
-        let inactive = now >= idleEligibleAfter && (idleSeconds.map { $0.isFinite && $0 >= Self.inactivitySeconds } ?? false)
+        // Quartz can report hours of idle time when a call ends. Start a fresh interval then,
+        // independently of the lid, agent count and any user-requested pause.
+        if wasHandsFree && handsFreeActivity == nil { idleEligibleAfter = now + Self.inactivitySeconds }
+        wasHandsFree = handsFreeActivity != nil
+        let inactive = !wasHandsFree && now >= idleEligibleAfter
+            && (idleSeconds.map { $0.isFinite && $0 >= Self.inactivitySeconds } ?? false)
+        let untouched = handsFreeActivity == nil && tiltUntouched(now: now, idleSeconds: idleSeconds)
         let triggers = settings.entryTriggers
 
         switch phase {
         case .idle:
             guard automatic else { break }
             let trigger: Trigger
-            if triggers.tiltEnabled, armed, !heldUntilRaised, let a, a < threshold,
+            if triggers.tiltEnabled, armed, !heldUntilRaised, let a, a < threshold, untouched,
                !settings.requireAgentsRunning || agentsRunning > 0,
                sampler.isStable(now: now, window: stabilityWindow, tolerance: stabilityTolerance) {
                 trigger = .tilt
@@ -214,7 +244,9 @@ public struct ModeEngine: Sendable {
                 reason = .lidRaised
             } else if (trigger == .inactivity || settings.requireAgentsRunning) && agentsRunning == 0 {
                 reason = .agentsStopped
-            } else if trigger == .inactivity && !inactive {
+            } else if handsFreeActivity != nil {
+                reason = .handsFreeActivity
+            } else if trigger == .tilt ? !untouched : !inactive {
                 reason = .inputResumed
             } else {
                 reason = nil
@@ -331,6 +363,36 @@ public struct ModeEngine: Sendable {
     }
 
     // MARK: Internals
+
+    /// Tell a tilt (lower the lid, let go) from a posture (keep using the Mac with the lid low).
+    private mutating func trackLowUse(now: Double, angle: Double?, idleSeconds: TimeInterval?, handsFree: Bool) {
+        if handsFree { handsFreeAt = now }
+        guard let angle else { return }
+        if !sampler.isStable(now: now, window: stabilityWindow, tolerance: stabilityTolerance) { lidMovedAt = now }
+        if angle >= settings.thresholdAngle + raiseHysteresis * 0.5 {
+            lowSince = nil
+            inUseAngle = nil
+        } else if angle < settings.thresholdAngle, lowSince == nil {
+            lowSince = now
+        }
+        guard let since = lowSince else { return }
+        if let used = inUseAngle, angle <= used - retiltDegrees {
+            lowSince = now
+            inUseAngle = nil
+        } else if handsFree || (idleSeconds.map { $0 < inputNowSeconds } ?? false),
+                  now - since >= max(lowUseSeconds, settings.tiltIdleSeconds) {
+            inUseAngle = angle
+        }
+    }
+
+    /// Nobody has touched the Mac, moved its lid or used it hands-free for as long as lid entry asks.
+    private func tiltUntouched(now: Double, idleSeconds: TimeInterval?) -> Bool {
+        guard settings.tiltIdleSeconds > 0 else { return true }
+        // Without an idle reading somebody may be typing: don't start.
+        guard let idle = idleSeconds, idle.isFinite, let lowSince else { return false }
+        let wait = inUseAngle == nil ? settings.tiltIdleSeconds : max(settings.tiltIdleSeconds, Self.inactivitySeconds)
+        return min(idle, now - max(lowSince, lidMovedAt, handsFreeAt)) >= wait
+    }
 
     private mutating func enter(now: Double, trigger: Trigger) -> [ModeEvent] {
         let baseline = sampler.median(now: now, window: 0.5)

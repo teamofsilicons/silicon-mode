@@ -17,7 +17,7 @@
 1. Open the DMG from `dist/` (or https://mode.teamofsilicons.com/download), drag to Applications, open.
 2. Onboarding: set a 6-digit PIN, optionally Touch ID, connect agents (installs Claude Code / Codex hooks
    into your config — with a backup, reversible from Settings → Agents), pick a face.
-3. While an agent works, tilt the lid below 75° or leave the Mac idle for three minutes. The default countdown lasts five seconds. ⌃⌥S enters right away.
+3. While an agent works, tilt the lid below 75° and let go for ten seconds, or leave the Mac idle for three minutes. The default countdown lasts five seconds; any input cancels it. ⌃⌥S enters right away, and Esc leaves during the first minute.
 4. Menu bar icon → agents, questions you can answer, pause, Stats, Settings.
 5. Settings → Account → sign in to sync to the phone/web apps.
 

@@ -160,30 +160,54 @@ final class KioskLock {
     }
 }
 
-// MARK: - Global hotkey (⌃⌥S), Carbon — no Accessibility permission needed
+// MARK: - Global hotkeys, Carbon — no Accessibility permission needed
 
 @MainActor
 final class HotKeyCenter {
-    var onPress: (() -> Void)?
-    private var ref: EventHotKeyRef?
-    private var handler: EventHandlerRef?
+    enum Key: UInt32, Sendable {
+        /// ⌃⌥S
+        case toggle = 1
+        /// esc, only while a countdown shows
+        case escape
 
-    func register(keyCode: UInt32 = UInt32(kVK_ANSI_S), modifiers: UInt32 = UInt32(controlKey | optionKey)) {
-        unregister()
-        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
-        InstallEventHandler(GetApplicationEventTarget(), { _, _, _ in
-            Task { @MainActor in AppModel.shared.hotKeys.onPress?() }
-            return noErr
-        }, 1, &spec, nil, &handler)
-        let id = EventHotKeyID(signature: OSType(0x534D4F44) /* 'SMOD' */, id: 1)
-        RegisterEventHotKey(keyCode, modifiers, id, GetApplicationEventTarget(), 0, &ref)
+        fileprivate var combo: (code: Int, modifiers: Int) {
+            switch self {
+            case .toggle: (kVK_ANSI_S, controlKey | optionKey)
+            case .escape: (kVK_Escape, 0)
+            }
+        }
     }
 
-    func unregister() {
-        if let ref { UnregisterEventHotKey(ref) }
-        if let handler { RemoveEventHandler(handler) }
-        ref = nil
-        handler = nil
+    var onPress: ((Key) -> Void)?
+    private var refs: [Key: EventHotKeyRef] = [:]
+    private var handler: EventHandlerRef?
+
+    func register(_ key: Key) {
+        installHandler()
+        guard refs[key] == nil else { return }
+        var ref: EventHotKeyRef?
+        let id = EventHotKeyID(signature: OSType(0x534D4F44) /* 'SMOD' */, id: key.rawValue)
+        let status = RegisterEventHotKey(UInt32(key.combo.code), UInt32(key.combo.modifiers), id,
+                                         GetApplicationEventTarget(), 0, &ref)
+        if status != noErr { NSLog("SiliconMode: hotkey \(key) failed: \(status)") }
+        refs[key] = ref
+    }
+
+    func unregister(_ key: Key) {
+        if let ref = refs.removeValue(forKey: key) { UnregisterEventHotKey(ref) }
+    }
+
+    private func installHandler() {
+        guard handler == nil else { return }
+        var spec = EventTypeSpec(eventClass: OSType(kEventClassKeyboard), eventKind: UInt32(kEventHotKeyPressed))
+        InstallEventHandler(GetApplicationEventTarget(), { _, event, _ in
+            var id = EventHotKeyID()
+            guard GetEventParameter(event, EventParamName(kEventParamDirectObject), EventParamType(typeEventHotKeyID), nil,
+                                    MemoryLayout<EventHotKeyID>.size, nil, &id) == noErr,
+                  let key = Key(rawValue: id.id) else { return OSStatus(eventNotHandledErr) }
+            Task { @MainActor in AppModel.shared.hotKeys.onPress?(key) }
+            return noErr
+        }, 1, &spec, nil, &handler)
     }
 }
 

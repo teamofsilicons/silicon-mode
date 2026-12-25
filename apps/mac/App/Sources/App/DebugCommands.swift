@@ -10,7 +10,7 @@ import SiliconModeKit
 ///   (agent hooks call ~/.silicon-mode/bin/silicon-mode-hook); for debugging use scripts/smctl or
 ///   distributed notifications:
 ///   swift -e 'import Foundation; DistributedNotificationCenter.default().postNotificationName(.init("ai.tos.mode.debug"), object: "angle=60", deliverImmediately: true)'
-/// Commands (object string):
+/// Commands (object string; `angle` follows the real rules, so hands off for `tiltIdleSeconds`):
 ///   angle=<deg> | angle=off | enter | cancel | turnoff | unlock=<pin> | unlockui | setpin=<pin> | face=<id>
 ///   stats | menubar | onboarding | onboarding-close | settings | setting=<key>:<json> | refresh | dump
 ///   type=<digits, < for delete, ! for escape> | signin | signin-headless | signout | quit-unlocked
@@ -149,9 +149,11 @@ enum DebugCommands {
             "phase": String(describing: m.phase),
             "countdownBlur": CountdownBlurNSView.debugState,
             "armed": m.armed,
+            "lidLowInUse": m.lidLowInUse,
             "angle": m.angle as Any,
             "sensor": String(describing: m.sensorAvailability),
             "countdown": m.countdownRemaining as Any,
+            "handsFreeActivity": m.handsFreeActivity?.rawValue as Any,
             "grace": m.graceRemaining as Any,
             "locked": m.isLocked,
             "panic": m.isPanicking,
