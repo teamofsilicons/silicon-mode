@@ -98,6 +98,7 @@ final class OpenCodeProvider: AgentProvider, @unchecked Sendable {
         let infos = listed.filter { i in
             i.parentID == nil && (active.contains(i.id) || i.isBusy || i.updated >= since)
         }
+        let children = OCInfo.activeChildren(listed, active: active)
 
         // Fetch what changed.
         let previous = cache.run { c in infos.map { c.sessions[$0.id]?.info.updated } }
@@ -135,7 +136,9 @@ final class OpenCodeProvider: AgentProvider, @unchecked Sendable {
                 }
                 for form in st.forms { c.forms[form.id] = (info.id, form.fields) }
                 c.sessions[info.id] = st
-                out.append(st.session(running: running, ctx: ctx))
+                var session = st.session(running: running, ctx: ctx)
+                if running { session.subagentIDs = children[info.id] }
+                out.append(session)
             }
             for k in c.sessions.keys where !keep.contains(k) { c.sessions.removeValue(forKey: k) }
             let liveForms = Set(c.sessions.values.flatMap { $0.forms.map(\.id) })
@@ -397,6 +400,14 @@ struct OCInfo: Equatable {
     var isBusy: Bool {
         guard let busy else { return false }
         return idle.map { busy > $0 } ?? true
+    }
+
+    static func activeChildren(_ listed: [OCInfo], active: Set<String>) -> [String: [String]] {
+        var children: [String: [String]] = [:]
+        for item in listed where active.contains(item.id) || item.isBusy {
+            if let parent = item.parentID { children[parent, default: []].append(item.id) }
+        }
+        return children.mapValues { $0.sorted() }
     }
 }
 

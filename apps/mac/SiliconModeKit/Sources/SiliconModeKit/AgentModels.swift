@@ -154,6 +154,13 @@ public struct AgentSession: Codable, Hashable, Sendable, Identifiable {
     /// Who this agent is, when it has an identity of its own (a Silicon). Optional and absent from
     /// older encodings.
     public var identity: AgentIdentity?
+    /// Active children belong to this session. Keep their IDs stable for animation, never their prompts.
+    public var subagentIDs: [String]?
+
+    public var subagentSummary: String? {
+        guard let n = subagentIDs?.count, n > 0 else { return nil }
+        return n == 1 ? "1 sub-agent" : "\(n) sub-agents"
+    }
 
     public init(provider: String, nativeID: String, title: String, cwd: String? = nil, state: AgentState,
                 startedAt: Date? = nil, updatedAt: Date, pid: Int32? = nil, model: String? = nil,

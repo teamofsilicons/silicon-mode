@@ -112,10 +112,28 @@ final class FakeHelper {
         #expect(server.sessions(agent: "claude-code").count == 1)
         #expect(server.sessions(agent: "codex").isEmpty)
 
+        let late = try #require(FakeHelper(socketPath: path))
+        late.send(event: "SubagentStop", payload: ["session_id": sid, "agent_id": "worker"])
+        _ = late.response()
+        #expect(server.state(agent: "claude-code", sessionID: sid)?.state == .finished)
+
         let h3 = try #require(FakeHelper(socketPath: path))
         h3.send(event: "SessionEnd", payload: ["session_id": sid, "hook_event_name": "SessionEnd", "reason": "other"])
         _ = h3.response()
         #expect(server.state(agent: "claude-code", sessionID: sid) == nil)
+    }
+
+    @Test func codexChildStopDoesNotStopTheSharedSession() throws {
+        let (server, path) = try makeServer()
+        defer { server.stop() }
+        let parent = try #require(FakeHelper(socketPath: path))
+        parent.send(agent: "codex", event: "UserPromptSubmit", payload: ["session_id": sid])
+        _ = parent.response()
+        let child = try #require(FakeHelper(socketPath: path))
+        child.send(agent: "codex", event: "Stop", payload: ["session_id": sid, "thread_id": "worker"])
+        _ = child.response()
+        #expect(server.state(agent: "codex", sessionID: sid)?.state == .working)
+        #expect(server.state(agent: "codex", sessionID: "worker")?.state == .finished)
     }
 
     @Test func permissionIsHeldUntilResolved() throws {
@@ -407,6 +425,9 @@ final class FakeHelper {
         let h = try #require(FakeHelper(socketPath: path))
         h.send(event: "PermissionRequest", payload: payload)
         #expect(waitFor { !server.heldQuestionIDs.isEmpty })
+        let sibling = try #require(FakeHelper(socketPath: path))
+        sibling.send(event: "SubagentStop", payload: ["session_id": sid, "agent_id": "other"])
+        _ = sibling.response()
         // A sibling subagent finished and the main thread ran its own `make`: the main transcript
         // moved on with only the other Task still open. None of that is this subagent's call …
         server.reconcile(agent: "claude-code", sessionID: sid,

@@ -214,6 +214,14 @@ fragment float4 SMOrbit(SCENE_INPUT) {
         ink(c,tint,fall(.76,(d-1.)*r)*.52);
         if(a.tag.z!=0) ink(c,signal(a),fall(.85,(d-1.075)*r));
     }
+    int moons=min(4,int(a.tint.w));
+    for(int i=0;i<moons;i++) {
+        float angle=(i-.5*(moons-1))*.76+.38*sin(.87*a.motion.x);
+        float2 moon=p-rot(float2(0,-r-16.),angle);
+        ink(c,tint,.33*glow(moon,12.));
+        disc(c,moon,6.8,tint*.46);
+        disc(c,moon+float2(1.6,1.5),5.,mix(tint,float3(1.),.53));
+    }
     over(c,orrery::signature(p-float2(0,r+7.),a,f,atlas));
     if(depth<0.) c*=smoothstep(f.style.z-.74,f.style.z+.74,length(P));
     return c;

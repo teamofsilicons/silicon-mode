@@ -76,6 +76,13 @@ float4 camper(float2 p,Quad a,Frame f,Tex atlas) {
         pixels(c,laptop-float2(0,6),{10,0},float3(.58,.36,.25));
         ink(c,signal(a),activity*.23*glow(laptop,9.));
         over(c,mark(atlas,a,p-float2(10.8*side,-32.4),39.));
+        for(int i=0;i<min(4,int(a.tint.w));i++) {
+            float beat=a.motion.x*2.+i*3.7;
+            float2 fly=q-float2(-24.-4.*sin(beat),-14.-9.*i+2.*cos(beat));
+            ink(c,light,.62*glow(fly,4.));
+            pixels(c,round(fly),{1.,1.},light);
+            pixels(c,round(fly),{0.,0.},float3(1.,1.,.92));
+        }
     }
     if(f.flags.x>0.) {
         float2 label=p-float2(0.,35.);

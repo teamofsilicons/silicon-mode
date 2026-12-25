@@ -160,6 +160,15 @@ fragment float4 SMKoi(SCENE_INPUT) {
     shadow.y-=pond::spine(shadow.x,a.motion.x*4.1+a.tag.w*1.6,a.detail.w);
     float sd=max(max(shadow.x-144.,-shadow.x-166.),abs(shadow.y)-pond::girth(shadow.x));
     float4 c=solid(float3(.006,.044,.088),.48*coverage(sd,17.));
+    for(int i=0;i<min(4,int(a.tint.w));i++) {
+        float phase=a.motion.x*1.7+i*2.4;
+        float2 local=q-float2(-53.-105.*(i%2)+9.*cos(phase),-118.-63.*(i/2)+8.*sin(phase));
+        if(all(abs(local)<float2(62,41))) {
+            Quad fry=a;
+            fry.motion.x=a.motion.x*1.34+i;
+            over(c,pond::swimmer(local/.23,fry,t));
+        }
+    }
     float4 fish=pond::swimmer(q,a,t);
     fish.rgb=mix(fish.rgb,float3(.04,.32,.34)*fish.a,.058+.074*(1.-a.motion.w));
     fish.rgb+=fish.a*pond::caustic(P,t)*.127;

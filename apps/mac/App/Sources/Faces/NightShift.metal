@@ -154,7 +154,9 @@ float4 workstation(float2 p,Quad a,Tex atlas) {
     c.rgb+=hue*(.2+.34*flash)*glow(icon,34.);
     over(c,mark(atlas,a,icon,53.));
     float2 q=p-float2(33.,6.);
-    if(a.tag.z>0.) {
+    if(a.tint.w>0.) {
+        childPanes(c,q,float2(54,35),a,atlas);
+    } else if(a.tag.z>0.) {
         ink(c,hue,stamp(q*.45,a));
         c.rgb+=hue*.32*glow(q,21.);
     } else if(abs(q.x)<47.&&abs(q.y)<29.) {

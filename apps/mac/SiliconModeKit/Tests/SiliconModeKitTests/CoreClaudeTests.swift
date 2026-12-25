@@ -112,6 +112,25 @@ import Foundation
         #expect(p.scanNow(ctx("2026-11-20T12:00:00Z", procs: [])).isEmpty)
     }
 
+    @Test func onlyOpenAgentCallsAppearAsChildren() throws {
+        let root = try CoreFixtures.copy("claude")
+        let path = root + "/projects/-Users-dev-code-shop/\(Self.s1).jsonl"
+        let p = ClaudeCodeProvider(root: root)
+        func parent() throws -> AgentSession {
+            try #require(p.scanNow(ctx("2026-11-20T10:06:10Z", procs: [])).first { $0.nativeID == Self.s1 })
+        }
+        try CoreFixtures.append(path, """
+        {"type":"assistant","timestamp":"2026-11-20T10:06:01Z","message":{"content":[{"type":"tool_use","id":"a","name":"Agent"},{"type":"tool_use","id":"b","name":"Task"},{"type":"tool_use","id":"c","name":"Bash"}]}}
+
+        """)
+        #expect(try parent().subagentIDs == ["a", "b"])
+        try CoreFixtures.append(path, """
+        {"type":"user","timestamp":"2026-11-20T10:06:03Z","message":{"content":[{"type":"tool_result","tool_use_id":"a"}]}}
+
+        """)
+        #expect(try parent().subagentIDs == ["b"])
+    }
+
     @Test func registryMatchingRejectsRecycledPids() {
         let e = ClaudeRegistryEntry(pid: 10, sessionId: "x", procStart: "Thu Nov 26 03:35:45 2026")
         let utc = CoreFixtures.process(pid: 10, start: "2026-11-26T03:35:45Z")

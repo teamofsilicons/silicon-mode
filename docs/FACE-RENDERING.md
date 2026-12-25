@@ -15,6 +15,7 @@ The six scenes use Metal on macOS. The renderer builds the scenery from code and
 
 ## Rendering and controls
 
+- Active sub-agents share their parent’s slot and log tab. Bounce tethers small pucks to the parent with damped springs. Desk and Night Shift split its screen. Koi adds small fish, Embers adds fireflies and Orbit adds moons. Each face draws up to four companions per session. The log tab shows the full count.
 - [SceneRenderer.swift](../apps/mac/App/Sources/Faces/SceneRenderer.swift) caches the last two static surfaces on the GPU. Each view has its own state. Bounce alternates two video buffers of up to 2880 × 1800 pixels. The previous signal decays with elapsed time, separately for each color channel. The glass pass runs at the display resolution, so the mask and reflections stay sharp and never feed back into the signal.
 - [SceneMotion.swift](../apps/mac/App/Sources/Faces/SceneMotion.swift) resolves the earliest wall or disc contact, applies an elastic impulse and advances through the rest of the frame. Orbit solves Kepler's equation and projects each ellipse at its own angle. A thin triangle strip uses those same parameters to draw the path.
 - The pond uses a 3200 × 2000 surface, the skyline 3456 × 2160, the desk 3840 × 1920 and the dust field 2048 × 1280. Embers samples a 1024 × 512 pixel grid. The generated surfaces have fixed resolutions, including on a 6K display.
@@ -28,6 +29,7 @@ Run `xcodegen generate` inside `apps/mac`. Build the **SiliconMode** scheme for 
 
 ```sh
 --snapshot scene-motion
+--snapshot scene-bounce-team /tmp/team.png 1280 800
 --snapshot scene-orbit-busy /tmp/orbit.png 3008 1692 --time 4.5
 --snapshot scene-benchmark 6016 3384 360
 --snapshot scene-frames 2880 1800 420 koi 60

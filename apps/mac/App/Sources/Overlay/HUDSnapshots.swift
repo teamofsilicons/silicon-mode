@@ -48,6 +48,7 @@ enum HUDSnapshots {
                 $0.agentsCollapsed = true
             },
             piece("furniture.logs", .logs, .bottomLeading, HUDSample.logSessions(), size: CGSize(width: 1400, height: 520)),
+            piece("furniture.logs.team", .logs, .bottomLeading, FaceBSamples.team, size: CGSize(width: 1100, height: 340)),
             piece("furniture.logs.minimized", .logs, .bottomLeading, HUDSample.logSessions(), size: CGSize(width: 1400, height: 220)) {
                 $0.logsMinimized = true
             },

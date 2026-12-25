@@ -200,7 +200,7 @@ private struct ChompLaneHeader: View, Equatable {
 
     private var subtitle: String {
         let where_ = FaceA.whereabouts(session) ?? ProviderCatalog.info(for: session.provider).name
-        return "\(session.state.label) · \(where_)"
+        return [session.state.label, session.subagentSummary, where_].compactMap { $0 }.joined(separator: " · ")
     }
 }
 

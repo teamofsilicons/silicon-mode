@@ -93,6 +93,13 @@ enum FaceSnapshotsB {
 /// Richer demo sessions for these faces' snapshots.
 enum FaceBSamples {
     static let sample = SampleAgents.sessions
+    static let team: [AgentSession] = {
+        var codex = working(1)
+        codex.subagentIDs = ["build", "review", "test"]
+        var claude = working(0)
+        claude.subagentIDs = ["docs"]
+        return [codex, claude]
+    }()
 
     private static func ev(_ t: String, _ k: AgentEvent.Kind, _ ago: Double, _ seed: String) -> AgentEvent {
         AgentEvent(id: "\(seed)-\(t.hashValue)-\(ago)", at: Date().addingTimeInterval(-ago), kind: k, text: t)

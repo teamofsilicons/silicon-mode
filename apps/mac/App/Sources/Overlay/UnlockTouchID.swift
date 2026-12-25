@@ -3,18 +3,17 @@ import AppKit
 import LocalAuthentication
 import LocalAuthenticationEmbeddedUI
 
-/// Embedded Touch ID for the unlock card (docs/research/macos-ui.md §4).
+/// Embedded Touch ID for the unlock card and the locked face (docs/research/macos-ui.md §4).
 ///
 /// `LAAuthenticationView` pairs with one `LAContext`; while it is in a window, evaluating that
 /// context shows the fingerprint prompt *inside the view* instead of the system sheet. So each
 /// attempt gets a fresh context + a fresh view, and evaluation starts only once the view is
-/// attached to a window *and fully visible*. Any error other than a bad finger falls back to the PIN.
+/// attached to a window *and fully visible*.
 ///
 /// Visibility matters: an evaluation started while the view (or any ancestor) is still fading in
 /// is cancelled by the system within ~30 ms (-4, probed 2026-11-28), which left the card on
 /// "Touch ID paused" until the user clicked the ring. So `arm(settle:)` takes how long the well's
-/// surroundings are still animating in, and an attempt the system cancels right after it started
-/// is re-armed on its own a few times before it is shown as paused.
+/// surroundings are still animating in. Only the user-opened card retries a quick cancellation.
 @MainActor @Observable
 final class UnlockBiometrics {
     enum Outcome: Equatable {
@@ -35,6 +34,8 @@ final class UnlockBiometrics {
     private(set) var generation = 0
     private(set) var isEvaluating = false
     var onOutcome: ((Outcome) -> Void)?
+    /// Only the automatic request needs to check that the same locked face still owns it.
+    private let lockedFaceIsVisible: (() -> Bool)?
 
     /// A cancel this soon after the attempt started means the view wasn't fully on screen yet.
     private static let quickCancel: TimeInterval = 1.5
@@ -49,8 +50,9 @@ final class UnlockBiometrics {
     private var autoRearms = 0
 
     /// Cheap: call `refresh()` once the unlock UI is on screen.
-    init(assumeAvailable: Bool = false) {
+    init(assumeAvailable: Bool = false, lockedFaceIsVisible: (() -> Bool)? = nil) {
         isAvailable = assumeAvailable
+        self.lockedFaceIsVisible = lockedFaceIsVisible
     }
 
     func refresh() {
@@ -87,14 +89,25 @@ final class UnlockBiometrics {
         if wait > 0 {
             Task { @MainActor [weak self] in
                 try? await Task.sleep(for: .seconds(wait))
+                guard self?.generation == g else { return }
                 self?.startWhenSettled()
             }
             return
         }
         evaluatedGeneration = g
+        if let lockedFaceIsVisible {
+            guard lockedFaceIsVisible() else { onOutcome?(.paused); return }
+            guard context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: nil),
+                  context.biometryType == .touchID else {
+                isAvailable = false
+                onOutcome?(.unavailable("Touch ID isn't available right now. Use your PIN."))
+                return
+            }
+        }
         isEvaluating = true
         startedAt = Date()
         let ctx = context
+        ctx.touchIDAuthenticationAllowableReuseDuration = 0
         ctx.evaluatePolicy(.deviceOwnerAuthenticationWithBiometrics,
                            localizedReason: "unlock Silicon Mode") { [weak self] ok, error in
             let code = (error as? LAError)?.code
@@ -115,13 +128,17 @@ final class UnlockBiometrics {
         // Results from an attempt we already replaced or cancelled are ignored.
         guard g == generation, isEvaluating else { return }
         isEvaluating = false
+        if lockedFaceIsVisible?() == false { onOutcome?(.paused); return }
         if ok { onOutcome?(.success); return }
         switch code {
         case .authenticationFailed?:
+            guard lockedFaceIsVisible == nil else { onOutcome?(.paused); return }
             // The new well swaps in under the error's animation: let it land before evaluating.
             arm(settle: 0.3)
             onOutcome?(.retry)
         case .systemCancel?, .appCancel?, .userCancel?:
+            // A timed retry can interrupt another app's prompt. Wait for a key instead.
+            guard lockedFaceIsVisible == nil else { onOutcome?(.paused); return }
             let ranFor = startedAt.map { Date().timeIntervalSince($0) } ?? 0
             if ranFor < Self.quickCancel, autoRearms < Self.maxAutoRearms {
                 // Cancelled at once: the view wasn't fully visible yet. Do what a click on the
@@ -154,6 +171,7 @@ final class UnlockBiometrics {
 struct UnlockTouchIDWell: NSViewRepresentable {
     let context: LAContext
     let generation: Int
+    var compact = false
     var onAttach: (Int) -> Void
 
     /// Frame for the well (matches `.regular`).
@@ -161,8 +179,9 @@ struct UnlockTouchIDWell: NSViewRepresentable {
 
     func makeNSView(context ctx: Context) -> EmbeddedTouchIDHost {
         // The view pins its own (required) square size per control size: .small 32, .regular 64,
-        // .large 128 (probed on macOS 27). Use .regular and only center it, so nothing conflicts.
-        let host = EmbeddedTouchIDHost(context: context, controlSize: .regular, side: Self.side)
+        // .large 128 (probed on macOS 27). Only center it, so nothing conflicts.
+        let host = EmbeddedTouchIDHost(context: context, controlSize: compact ? .small : .regular,
+                                       side: compact ? 32 : Self.side)
         host.generation = generation
         host.onAttach = onAttach
         return host
@@ -237,7 +256,13 @@ final class EmbeddedTouchIDHost: NSView {
     /// a detached well never starts an evaluation.
     func detach() {
         fired = true
-        if auth.superview != nil { auth.removeFromSuperview(); constrained = false }
+        if auth.superview != nil {
+            // The window can drop the host before SwiftUI's onDisappear or a delayed
+            // start. A detached context must never show a standalone system prompt.
+            auth.context.invalidate()
+            auth.removeFromSuperview()
+            constrained = false
+        }
         if let w = window, Self.owners.object(forKey: w) === self { Self.owners.removeObject(forKey: w) }
     }
 

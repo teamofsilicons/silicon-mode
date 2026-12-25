@@ -8,6 +8,7 @@ struct SiliconModePreview {
     var graceRemaining: Double? = 42
     var graceTotal: Double = 60
     var locked = false
+    var touchID: SiliconModeControl.TouchIDStatus = .off
     var unlockPresented = false
     var panicking = false
     var panicStyleID: String?

@@ -143,6 +143,10 @@ final class ClaudeCodeProvider: AgentProvider, @unchecked Sendable {
                                        recentEvents: t?.log.suffix(ctx.maxEvents) ?? [],
                                        pendingQuestions: derived.questions)
             if session.title.isEmpty { session.title = "Claude Code" }
+            if session.state.isRunning, let t {
+                let agents = t.openTools.filter { ["agent", "task", "subagent"].contains($0.value.name.lowercased()) }
+                if !agents.isEmpty { session.subagentIDs = agents.keys.sorted() }
+            }
             out.append(session)
         }
         // Forget transcripts we no longer track.

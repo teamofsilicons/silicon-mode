@@ -87,21 +87,20 @@ final class CodexProvider: AgentProvider, @unchecked Sendable {
             if let cwd = p.cwd { tuiCwds.insert(cwd) }
         }
 
-        var out: [AgentSession] = []
-        var seenThreads = Set<String>()
+        var sessions: [String: AgentSession] = [:]
+        var rollouts: [String: CodexRollout] = [:]
         for (path, _) in c.candidates {
             let r = c.rollouts[path] ?? CodexRollout(path: path)
             r.refresh()
             c.rollouts[path] = r
-            guard let tid = r.threadID, !r.isSubagent else { continue }
+            guard let tid = r.threadID, r.tail.offset > 0, sessions[tid] == nil else { continue }
             let hook = hookStates[tid]
-            let lastActivity = [r.lastActivity, hook?.lastEventAt, r.tail.mtime].compactMap { $0 }.max() ?? now
+            let lastActivity = max(r.lastActivity ?? r.tail.mtime ?? .distantPast, hook?.lastEventAt ?? .distantPast)
             let hookAlive = hook?.pid.map { procs[$0] != nil } ?? false
             let live = hookAlive || (r.cwd.map { tuiCwds.contains($0) } ?? false)
-                || (hostAlive && now.timeIntervalSince(r.tail.mtime ?? .distantPast) < 600)
-            if !live && now.timeIntervalSince(lastActivity) > ctx.activeWindow { continue }
-            if r.tail.mtime == nil && hook == nil { continue }
-            guard seenThreads.insert(tid).inserted else { continue }
+                || (hostAlive && now.timeIntervalSince(lastActivity) < ctx.idleAfter)
+            if !live && lastActivity < since && (hook?.pending.isEmpty ?? true) { continue }
+            rollouts[tid] = r
 
             if let hookServer, let hook, !hook.pending.isEmpty {
                 // Rollouts don't record pending calls, so only explicit progress counts.
@@ -110,26 +109,84 @@ final class CodexProvider: AgentProvider, @unchecked Sendable {
             }
             let hookNow = hookServer.flatMap { $0.state(agent: CodexProvider.id, sessionID: tid) } ?? hook
             let (state, questions) = derive(r, hook: hookNow, live: live, lastActivity: lastActivity, ctx: ctx)
-            let title = c.titles[tid] ?? r.firstPrompt ?? r.cwd.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Codex"
-            out.append(AgentSession(provider: CodexProvider.id, nativeID: tid, title: EventText.clip(title, max: 60),
-                                    cwd: r.cwd ?? hook?.cwd, state: state, startedAt: r.startedAt, updatedAt: lastActivity,
-                                    pid: hookAlive ? hook?.pid : nil, model: r.model,
-                                    recentEvents: r.log.suffix(ctx.maxEvents), pendingQuestions: questions))
+            let title = r.isSubagent ? "Codex sub-agent" :
+                c.titles[tid] ?? r.firstPrompt ?? r.cwd.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Codex"
+            sessions[tid] = AgentSession(provider: Self.id, nativeID: tid, title: EventText.clip(title, max: 60),
+                                         cwd: r.cwd ?? hook?.cwd, state: state, startedAt: r.startedAt, updatedAt: lastActivity,
+                                         pid: hookAlive ? hook?.pid : nil, model: r.model,
+                                         recentEvents: r.isSubagent ? [] : r.log.suffix(ctx.maxEvents), pendingQuestions: questions)
         }
-        // Hook-only sessions (rollout not found yet).
-        for (tid, hook) in hookStates where !seenThreads.contains(tid) {
-            guard now.timeIntervalSince(hook.lastEventAt) < ctx.activeWindow else { continue }
-            let alive = hook.pid.map { procs[$0] != nil } ?? false
-            var state = hook.state
-            if !alive && state.isRunning && hook.pending.allSatisfy({ !$0.answerable }) { state = .idle }
-            out.append(AgentSession(provider: CodexProvider.id, nativeID: tid,
-                                    title: c.titles[tid] ?? hook.cwd.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Codex",
-                                    cwd: hook.cwd, state: state, updatedAt: hook.lastEventAt, pid: alive ? hook.pid : nil,
-                                    pendingQuestions: hook.pending))
+        // Ephemeral helpers emit prompt hooks with the long-lived host's PID but no rollout or Stop.
+        // Only an actual question needs a row before a transcript arrives.
+        for (tid, hook) in hookStates where sessions[tid] == nil && !hook.pending.isEmpty {
+            let pid = hook.pid.flatMap { procs[$0]?.pid }
+            guard pid != nil || hook.pending.contains(where: \.answerable) else { continue }
+            sessions[tid] = AgentSession(provider: Self.id, nativeID: tid,
+                                         title: c.titles[tid] ?? hook.cwd.map { URL(fileURLWithPath: $0).lastPathComponent } ?? "Codex",
+                                         cwd: hook.cwd, state: .needsYou, updatedAt: hook.lastEventAt, pid: pid,
+                                         pendingQuestions: hook.pending)
         }
         // Drop state for rollouts no longer considered.
         for k in c.rollouts.keys where c.candidates[k] == nil { c.rollouts.removeValue(forKey: k) }
-        return out
+        return grouped(sessions, rollouts: rollouts, ctx: ctx)
+    }
+
+    private func grouped(_ sessions: [String: AgentSession], rollouts: [String: CodexRollout],
+                         ctx: ScanContext) -> [AgentSession] {
+        var parents = rollouts.compactMapValues(\.parentThreadID)
+        // Some activity items identify a worker only by its path, local to a parent.
+        var aliases: [String: String] = [:]
+        for (id, parent) in parents {
+            if let path = rollouts[id]?.agentPath { aliases["\(parent):\(path)"] = id }
+        }
+        var activity: [String: (running: Bool, at: Date)] = [:]
+        for (id, r) in rollouts {
+            for (key, event) in r.children {
+                let child = aliases[key] ?? key
+                guard child != id, parents[child] == nil || parents[child] == id else { continue }
+                if let last = activity[child], last.at > event.at { continue }
+                parents[child] = parents[child] ?? id
+                activity[child] = event
+            }
+        }
+        var roots = sessions.filter { parents[$0.key] == nil && rollouts[$0.key]?.isSubagent != true }
+        for id in Set(parents.keys).union(sessions.keys).sorted() where roots[id] == nil {
+            var root = id
+            var visited = Set<String>()
+            while let parent = parents[root], visited.insert(root).inserted { root = parent }
+            let child = sessions[id]
+            guard var main = roots[root] else {
+                if let child, !child.pendingQuestions.isEmpty { roots[id] = child }
+                continue
+            }
+            // A parent's completion notice can arrive before the child's last write. A new
+            // turn in the same child can also start without another "started" notice.
+            var running = child?.state.isRunning == true
+            var at = child?.updatedAt ?? .distantPast
+            if let event = activity[id], event.at >= at {
+                running = event.running && ctx.now.timeIntervalSince(event.at) < ctx.idleAfter
+                at = event.at
+            }
+            if let child, !child.pendingQuestions.isEmpty {
+                running = true
+                at = child.updatedAt
+                main.state = .needsYou
+                for var q in child.pendingQuestions {
+                    q.sessionID = main.id
+                    main.pendingQuestions.append(q)
+                }
+            }
+            if running && at >= (rollouts[root]?.turnStartedAt ?? .distantPast) {
+                // A parent waiting on a long delegation may have no recent writes of its own.
+                if main.state == .idle, rollouts[root]?.phase == .working, at > main.updatedAt { main.state = .working }
+                if main.state.isRunning {
+                    main.updatedAt = max(main.updatedAt, at)
+                    main.subagentIDs = (main.subagentIDs ?? []) + [id]
+                }
+            }
+            roots[root] = main
+        }
+        return Array(roots.values)
     }
 
     private func derive(_ r: CodexRollout, hook: HookSessionState?, live: Bool, lastActivity: Date,
@@ -145,13 +202,15 @@ final class CodexProvider: AgentProvider, @unchecked Sendable {
         case .error: state = .error
         case .interrupted, .unknown: state = .idle
         }
-        if let hook, hook.lastEventAt > (r.lastActivity ?? .distantPast).addingTimeInterval(0.5) {
+        if let hook, hook.lastEventAt > (r.lastActivity ?? .distantPast) {
             switch hook.state {
             case .needsYou: if live { state = .needsYou }
-            case .working: state = live ? .working : state
+            case .working:
+                if live && r.phase == .unknown { state = .working }
             default: state = hook.state
             }
         }
+        if state == .working && now.timeIntervalSince(lastActivity) >= ctx.idleAfter { state = .idle }
         if state == .finished || state == .error {
             if now.timeIntervalSince(r.finishedAt ?? lastActivity) > ctx.idleAfter { state = .idle }
         }
@@ -197,6 +256,11 @@ final class CodexRollout {
     private(set) var model: String?
     private(set) var originator: String?
     private(set) var isSubagent = false
+    private(set) var parentThreadID: String?
+    private(set) var agentPath: String?
+    private(set) var children: [String: (running: Bool, at: Date)] = [:]
+    private(set) var turnStartedAt: Date?
+    private var turnID: String?
     private(set) var firstPrompt: String?
     private(set) var startedAt: Date?
     private(set) var lastActivity: Date?
@@ -206,7 +270,7 @@ final class CodexRollout {
     private(set) var log = EventLog()
     private(set) var resolvedTools: [(name: String, inputKey: String, at: Date)] = []
     private var lineNo = 0
-    private var headRead = false
+    private var hasMetadata = false
 
     init(path: String) {
         tail = JSONLTail(path: path)
@@ -223,9 +287,8 @@ final class CodexRollout {
         guard let u = tail.poll() else { return }
         if u.reset {
             phase = .unknown; finishedAt = nil; boundary = nil; log.removeAll(); resolvedTools.removeAll(); lineNo = 0
-        }
-        if !headRead {
-            headRead = true
+            turnID = nil; turnStartedAt = nil; lastActivity = nil; children.removeAll()
+            hasMetadata = false; parentThreadID = nil; agentPath = nil; isSubagent = false
             // session_meta is the first line; read it separately when the tail skipped it.
             if u.skippedHead, let first = JSONLTail.firstLine(of: tail.path) { ingest(first, headOnly: true) }
         }
@@ -245,12 +308,22 @@ final class CodexRollout {
         let at = CoreTime.date(r["timestamp"]) ?? lastActivity ?? Date()
         switch type {
         case "session_meta":
+            // Forked transcripts can contain another session_meta copied from the parent.
+            guard !hasMetadata else { return }
+            hasMetadata = true
             threadID = payload.nonEmpty("id") ?? payload.nonEmpty("session_id") ?? threadID
             cwd = payload.nonEmpty("cwd") ?? cwd
             originator = payload.nonEmpty("originator")
             if startedAt == nil { startedAt = CoreTime.date(payload["timestamp"]) ?? at }
-            let source = payload.str("thread_source")
-            if payload.nonEmpty("parent_thread_id") != nil || source == "subagent" || source == "sub_agent" { isSubagent = true }
+            let source = payload.str("thread_source") ?? payload.str("source")
+            let sub = payload.obj("source")?.obj("subagent")
+            let spawn = sub?.obj("thread_spawn")
+            parentThreadID = payload.nonEmpty("parent_thread_id") ?? spawn?.nonEmpty("parent_thread_id")
+            agentPath = payload.nonEmpty("agent_path") ?? spawn?.nonEmpty("agent_path")
+            isSubagent = parentThreadID != nil || sub != nil || source == "subagent" || source == "sub_agent"
+            if isSubagent, parentThreadID == nil, let session = payload.nonEmpty("session_id"), session != threadID {
+                parentThreadID = session
+            }
             return
         case "turn_context":
             model = payload.nonEmpty("model") ?? model
@@ -264,23 +337,39 @@ final class CodexRollout {
         let id = r.int("ordinal").map { "o\($0)" } ?? "l\(lineNo)"
 
         if type == "event_msg" {
-            lastActivity = max(lastActivity ?? at, at)
+            if let thread = payload.nonEmpty("thread_id"), thread != threadID { return }
             ingestEvent(payload, at: at, id: id)
         } else if type == "response_item" {
             ingestResponseItem(payload, at: at, id: id)
         }
     }
 
+    private func startTurn(_ turn: String?, at: Date) {
+        turnID = turn
+        turnStartedAt = at
+        phase = .working
+        finishedAt = nil
+        boundary = at
+        children.removeAll()
+    }
+
+    private func finish(at: Date) {
+        phase = .finished
+        finishedAt = at
+        boundary = at
+    }
+
     private func ingestEvent(_ p: JSONObject, at: Date, id: String) {
-        switch p.str("type") ?? "" {
-        case "task_started":
-            phase = .working
-            boundary = at
-        case "task_complete":
-            phase = .finished
-            let done = CoreTime.epoch(p.num("completed_at")) ?? at
-            finishedAt = done
-            boundary = at
+        let turn = p.nonEmpty("turn_id")
+        let type = p.str("type") ?? ""
+        if let turnID, let turn, turnID != turn, type != "task_started", type != "turn_started" { return }
+        lastActivity = max(lastActivity ?? at, at)
+        switch type {
+        case "task_started", "turn_started":
+            startTurn(turn, at: at)
+        case "task_complete", "turn_completed":
+            finish(at: at)
+            finishedAt = CoreTime.epoch(p.num("completed_at")) ?? at
             if let ms = p.num("duration_ms") {
                 log.append(EventSpec(.status, "Finished in " + CoreTime.duration(seconds: ms / 1000)), id: id, at: at)
             }
@@ -290,14 +379,21 @@ final class CodexRollout {
             log.append(EventSpec(.status, "Interrupted"), id: id, at: at)
         case "error", "stream_error":
             let msg = p.str("message") ?? "Error"
-            if p.str("type") == "error" { phase = .error; finishedAt = at }
+            if p.str("type") == "error" { phase = .error; finishedAt = at; boundary = at }
             log.append(EventSpec(.error, CoreText.firstLine(msg, max: 70)), id: id, at: at)
         case "item_completed":
-            if let item = p.obj("item") { ingestItem(item, at: at, id: id) }
+            guard let item = p.obj("item") else { return }
+            // The start of a long, still-running turn can fall outside the initial tail.
+            if phase == .unknown, item.str("type") != "SubAgentActivity" || item.str("kind") == "started" {
+                phase = .working
+                turnID = turn
+            }
+            ingestItem(item, at: at, id: id)
         // Older event vocabulary.
         case "user_message":
             userPrompt(p.str("message") ?? "", at: at, id: id)
         case "agent_message":
+            if p.str("phase") == "final_answer" { finish(at: at) }
             if let m = p.nonEmpty("message") { appendOnce(EventSpec(.assistant, "Said: " + CoreText.firstSentence(m, max: 72)), id: id, at: at) }
         case "exec_command_end":
             let cmd = (p["command"] as? [String]).map { $0.count >= 3 ? $0[2] : $0.joined(separator: " ") } ?? ""
@@ -318,6 +414,7 @@ final class CodexRollout {
             userPrompt(text, at: at, id: itemID)
         case "AgentMessage":
             if item.str("phase") == "final_answer" {
+                finish(at: at)
                 let text = item.objs("content").compactMap { $0.str("text") }.joined(separator: "\n")
                 if !text.isEmpty { appendOnce(EventSpec(.assistant, "Said: " + CoreText.firstSentence(text, max: 72)), id: itemID, at: at) }
             }
@@ -344,7 +441,15 @@ final class CodexRollout {
         case "SubAgentActivity":
             let who = item.str("agent_path") ?? item.str("agent_nickname") ?? "subagent"
             let kind = item.str("kind") ?? "update"
-            log.append(EventSpec(.tool, "Subagent \(who) \(kind)", group: "subagent", item: who, plural: "%d subagents active"),
+            let pathKey = item.nonEmpty("agent_path").map { "\(threadID ?? ""):\($0)" }
+            if let key = item.nonEmpty("agent_thread_id") ?? pathKey {
+                switch kind {
+                case "started", "resumed": children[key] = (true, at)
+                case "completed", "failed", "interrupted", "closed", "cancelled": children[key] = (false, at)
+                default: break // "interacted" can be a message to an already idle agent.
+                }
+            }
+            log.append(EventSpec(.tool, "Subagent \(who) \(kind)", group: "subagent-" + kind, item: who, plural: "%d subagent updates"),
                        id: itemID, at: at)
         case "Extension":
             if let q = item.nonEmpty("query") { log.append(EventSpec(.tool, "Searched web: " + EventText.clip(q, max: 40)), id: itemID, at: at) }
@@ -357,6 +462,11 @@ final class CodexRollout {
 
     /// Only used for old rollouts without `item_completed` (prompts arrive as response items).
     private func ingestResponseItem(_ p: JSONObject, at: Date, id: String) {
+        if p.str("role") == "assistant", p.str("phase") == "final_answer" {
+            lastActivity = at
+            finish(at: at)
+            return
+        }
         guard p.str("type") == "message", p.str("role") == "user", firstPrompt == nil else { return }
         let text = p.objs("content").compactMap { $0.str("text") }.joined(separator: "\n")
         if let prompt = CoreText.prompt(text), !prompt.hasPrefix("#") { firstPrompt = CoreText.firstLine(prompt, max: 60) }
@@ -366,7 +476,7 @@ final class CodexRollout {
         guard let p = CoreText.prompt(text) else { return }
         if firstPrompt == nil { firstPrompt = CoreText.firstLine(p, max: 60) }
         appendOnce(EventSpec(.user, "You: " + CoreText.firstLine(p, max: 60)), id: id, at: at)
-        if phase != .working { phase = .working }
+        if phase != .working { startTurn(nil, at: at) }
         boundary = at
     }
 

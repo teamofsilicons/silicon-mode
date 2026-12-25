@@ -50,6 +50,7 @@ enum SceneChecks {
                     let seconds = Double(max(frame, 0)) / Double(fps)
                     if frame == fps || frame == fps * 3 {
                         let s = frame == fps ? 1 : 0
+                        sessions[s].subagentIDs = FaceBSamples.team[1 - s].subagentIDs
                         sessions[s].recentEvents.append(AgentEvent(id: "tick\(s)", at: base.addingTimeInterval(seconds),
                                                                     kind: .tool, text: s == 1 ? "Testing image decoder" : "Running checks"))
                         refresh()
@@ -60,6 +61,15 @@ enum SceneChecks {
                     }
                     if frame == fps * 5 {
                         sessions[2].state = .finished
+                        refresh()
+                    }
+                    if frame == fps * 6 || frame == fps * 7 {
+                        sessions[1].subagentIDs?.removeLast()
+                        refresh()
+                    }
+                    if frame == fps * 8 {
+                        sessions[1].state = .finished
+                        sessions[1].subagentIDs = nil
                         refresh()
                     }
                     guard let command = renderer.encode(to: target, time: seconds, date: base.addingTimeInterval(seconds))
@@ -139,6 +149,35 @@ enum SceneChecks {
             }
         }
         print("Bounce passed wall, momentum, resize, energy, separation and frame-interval checks")
+        let world = SceneWorld(.bounce)
+        var context = FaceContext.sample
+        context.sessions = FaceBSamples.crowd.map { s in
+            var s = s
+            s.state = .working
+            s.subagentIDs = ["a", "b", "c", "d", "e"]
+            return s
+        }
+        _ = world.reconcile(context)
+        var quads: [SceneQuad] = []
+        for frame in 0..<720 {
+            let width = frame < 360 ? 1600 : 1260
+            let f = world.frame(width: width, height: 1000, time: Double(frame)/30, date: .now, reduced: false, quads: &quads)
+            precondition(f.stats.y == 6 && quads.count * MemoryLayout<SceneQuad>.stride <= 4096)
+            let parents = quads.filter { $0.tag.x == 1 }
+            let children = quads.filter { $0.tag.x == 2 }
+            precondition(children.count == 24 && quads.last?.tag.x == 4)
+            for child in children {
+                let parent = parents[Int(child.tag.y)]
+                let m = child.marker
+                precondition(m.x == parent.rect.x && m.y == parent.rect.y)
+                precondition(abs(m.z) < f.display.x/2 - 43 && abs(m.w) < f.display.y/2 - 43)
+            }
+        }
+        context.sessions = [FaceBSamples.working(1)]
+        _ = world.reconcile(context)
+        _ = world.frame(width: 1260, height: 1000, time: 24, date: .now, reduced: true, quads: &quads)
+        precondition(quads.count == 2 && quads[1].tag.x == 1)
+        print("Bounce passed sub-agent attachment, capacity, bounds and removal checks")
         for tilt in stride(from: Float(0), through: 80, by: 4) {
             let scale = SatelliteOrbit.scale(size: SIMD2(1778,1000), tilt: tilt * .pi/180)
             for slot in 0..<6 {

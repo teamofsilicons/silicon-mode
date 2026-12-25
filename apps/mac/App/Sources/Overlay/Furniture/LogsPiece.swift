@@ -329,6 +329,7 @@ struct LogTabStrip: View {
         for s in sessions {
             let title = LogTab.titleWidth(LogTab.short(s.title), selected: s.id == selectedID)
             need += LogTab.chrome + min(title, s.id == selectedID ? 150 : 44)
+            if s.subagentSummary != nil { need += 36 }
         }
         return need > room
     }
@@ -365,6 +366,18 @@ struct LogTab: View {
                     .foregroundStyle(selected ? .primary : .secondary)
                     .lineLimit(1)
                     .truncationMode(.tail)
+                if let ids = session.subagentIDs, let summary = session.subagentSummary {
+                    HStack(spacing: 3) {
+                        Image(systemName: "arrow.triangle.branch")
+                        Text("\(ids.count)").monospacedDigit()
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.secondary)
+                    .fixedSize()
+                    .help(summary)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(summary)
+                }
             }
             HUDStateGlyph(state: session.state, size: 11)
         }
@@ -379,7 +392,8 @@ struct LogTab: View {
         .contentShape(Capsule())
         .onHover { h in if !HUDRender.isSnapshot { withAnimation(Theme.Motion.fast) { hovering = h } } }
         .accessibilityElement(children: .combine)
-        .modifier(UntitledTab(title: showsTitle ? nil : session.title, state: session.state))
+        .modifier(UntitledTab(title: showsTitle ? nil : [session.title, session.subagentSummary].compactMap { $0 }.joined(separator: ", "),
+                              state: session.state))
         .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
     }
 
@@ -459,7 +473,8 @@ private struct LogBody: View {
         let lines = LogsPiece.events(session, model: model, preview: preview)
         if lines.isEmpty {
             let awaitingStep = session.state == .working || session.state == .needsYou
-            LogEmptyNote(text: awaitingStep ? "Waiting for the first step…" : "No activity since Silicon Mode began.")
+            LogEmptyNote(text: session.subagentSummary.map { "\($0) working" }
+                ?? (awaitingStep ? "Waiting for the first step…" : "No activity since Silicon Mode began."))
         } else if HUDRender.isSnapshot {
             flat(lines)
         } else {

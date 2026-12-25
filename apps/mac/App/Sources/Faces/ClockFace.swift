@@ -574,6 +574,9 @@ struct ClockAgentPulse: View {
                         VStack(spacing: 9 * unit) {
                             HStack(spacing: 9 * unit) {
                                 FaceAgentMark(s, size: 22 * unit)
+                                if let n = s.subagentIDs?.count {
+                                    Text("+\(n)").font(Theme.allo(12 * unit, .medium)).accessibilityLabel(s.subagentSummary ?? "")
+                                }
                                 ClockEqualizer(state: s.state, seed: Double(FaceA.hash(s.id) % 1000) / 37,
                                                unit: unit, reduceMotion: reduceMotion, frameInterval: frameInterval, timing: timing)
                                     .frame(width: 9 * 5.4 * unit, height: 28 * unit)

@@ -14,6 +14,7 @@ struct SiliconModeChrome: View {
     let stage: OverlayStage
     let displayID: CGDirectDisplayID
     var preview: SiliconModePreview?
+    @State private var fingerprint: UnlockBiometrics?
 
     var body: some View {
         let hidden = preview?.furnitureHidden ?? model.settings.furnitureHidden
@@ -28,13 +29,110 @@ struct SiliconModeChrome: View {
             }
             FurnitureToggle(hidden: hidden) { setHidden(!hidden) }
                 .opacity(ChromeDim.toggle(idle: idle, hidden: hidden))
-            SiliconModeControl(stage: stage, displayID: displayID, preview: preview, idle: idle, furnitureHidden: hidden)
+            SiliconModeControl(stage: stage, displayID: displayID, preview: preview, idle: idle,
+                               furnitureHidden: hidden, touchID: touchIDStatus)
+            // Keep the system view at full opacity and stationary even as the rest of
+            // the controls dim. AppKit cancels an obscured fingerprint prompt.
+            if preview?.touchID == .ready {
+                fingerprintIcon(Image(systemName: "touchid").font(.system(size: 26)).foregroundStyle(.pink))
+            } else if let fingerprint, offersTouchID {
+                fingerprintIcon(
+                    UnlockTouchIDWell(context: fingerprint.context, generation: fingerprint.generation,
+                                      compact: true) { fingerprint.viewAttached(generation: $0) }
+                        .id(ObjectIdentifier(fingerprint.context))
+                        .frame(width: 32, height: 32)
+                )
+            }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomTrailing)
         .padding(.trailing, 28)
         .padding(.bottom, 26)
         .animation(.easeInOut(duration: 0.6), value: idle)
         .animation(.easeInOut(duration: 0.6), value: hidden)
+        .onChange(of: offersTouchID ? stage.touchID.attempt : nil, initial: true) { _, attempt in
+            if attempt != nil { startTouchID() } else { stopTouchID() }
+        }
+        .onDisappear { stopTouchID() }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
+            setActivity(\.appActive, false)
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            setActivity(\.appActive, true)
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.willSleepNotification)) { _ in
+            setActivity(\.systemAsleep, true)
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didWakeNotification)) { _ in
+            setActivity(\.systemAsleep, false)
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.screensDidSleepNotification)) { _ in
+            setActivity(\.displayAsleep, true)
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.screensDidWakeNotification)) { _ in
+            setActivity(\.displayAsleep, false)
+        }
+    }
+
+    // Sleep and wake can fall between rendered frames. Pause a live request
+    // immediately, before macOS can return focus or wake the display.
+    private func setActivity(_ key: WritableKeyPath<LockedFaceTouchID, Bool>, _ value: Bool) {
+        guard preview == nil, stage.focusedDisplay == displayID else { return }
+        let wasEligible = offersTouchID
+        stage.touchID[keyPath: key] = value
+        guard wasEligible != offersTouchID else { return }
+        if wasEligible { stopTouchID() } else { startTouchID() }
+    }
+
+    private var touchIDStatus: SiliconModeControl.TouchIDStatus {
+        if let preview { return preview.touchID }
+        if model.settings.keepTouchIDReady, stage.touchID.isPaused { return .paused }
+        return fingerprint?.isEvaluating == true ? .ready : .off
+    }
+
+    private func fingerprintIcon(_ icon: some View) -> some View {
+        icon.frame(width: ChromeMetrics.height, height: ChromeMetrics.height)
+            .chromeGlass(in: Circle(), hovering: false)
+            .accessibilityElement(children: .ignore)
+            .accessibilityLabel("Rest your finger on Touch ID to unlock Silicon Mode")
+            .help("Rest your finger on Touch ID to unlock Silicon Mode")
+            .transition(.identity)
+    }
+
+    private var offersTouchID: Bool {
+        guard preview == nil, !SnapshotHarness.isRendering, stage.layerTransitions,
+              stage.exitStartedAt == nil else { return false }
+        return stage.touchID.isEligible(settings: model.settings, phase: model.phase,
+                                        unlockPresented: model.unlockPresented,
+                                        focused: stage.focusedDisplay == displayID)
+    }
+
+    private var faceIsVisible: Bool {
+        offersTouchID && NSApp.isActive && model.overlay.isModeShown && model.overlay.stage === stage
+    }
+
+    private func startTouchID() {
+        guard fingerprint == nil, faceIsVisible else { return }
+        let bio = UnlockBiometrics(lockedFaceIsVisible: { faceIsVisible })
+        bio.refresh()
+        guard bio.isAvailable else { return }
+        bio.onOutcome = { [weak bio] result in
+            guard let bio, fingerprint === bio else { return }
+            stopTouchID(pause: result == .paused)
+            if result == .success, faceIsVisible { model.unlockedWithBiometrics() }
+        }
+        fingerprint = bio
+        // With zero grace or a restored lock the chrome can still be fading in.
+        let entrance = OverlayMotion.chromeDelay + OverlayMotion.chromeDuration
+        let elapsed = stage.enterStartedAt.map { Date().timeIntervalSince($0) } ?? entrance
+        bio.arm(settle: max(0.35, entrance - elapsed + 0.1))
+    }
+
+    private func stopTouchID(pause: Bool = true) {
+        guard let fingerprint else { return }
+        fingerprint.onOutcome = nil
+        fingerprint.cancel()
+        self.fingerprint = nil
+        if pause { stage.touchID.pause() }
     }
 
     private func setHidden(_ hide: Bool) {
@@ -110,6 +208,18 @@ private extension View {
 /// Bottom-right glass control. During the grace period: "Turn Off · No PIN for 0:42" with a
 /// draining ring. Once locked it morphs into "Unlock".
 struct SiliconModeControl: View {
+    enum TouchIDStatus {
+        case off, ready, paused
+
+        var hint: String {
+            switch self {
+            case .off: "Press any key"
+            case .ready: "Use Touch ID or press any key"
+            case .paused: "Press any key to resume Touch ID"
+            }
+        }
+    }
+
     @Environment(AppModel.self) private var model
     let stage: OverlayStage
     let displayID: CGDirectDisplayID
@@ -117,6 +227,7 @@ struct SiliconModeControl: View {
     /// The pointer is idle (the chrome recedes).
     var idle = false
     var furnitureHidden = false
+    var touchID: TouchIDStatus = .off
     @Namespace private var ns
     @State private var hovering = false
 
@@ -141,8 +252,8 @@ struct SiliconModeControl: View {
     var body: some View {
         HStack(spacing: ChromeMetrics.spacing) {
             if showsUnlock {
-                if !stage.pointerIdle || preview != nil {
-                    Text("Press any key")
+                if touchID == .paused || !stage.pointerIdle || preview != nil {
+                    Text(touchID.hint)
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                         .shadow(color: .black.opacity(0.35), radius: 4)
