@@ -1,5 +1,7 @@
 # Silicon Mode
 
+Last updated: 2026-12-26
+
 A native Mac app that turns a half-closed MacBook into a calm, animated status screen while your
 coding agents work — and keeps it awake, locked and watched until you come back.
 
@@ -38,6 +40,9 @@ Run `uv run scripts/make-sounds.py --report --check-player` to regenerate and te
 
 Download (notarized, macOS 26+): **https://mode.teamofsilicons.com/download** · Web app: https://mode.teamofsilicons.com/app
 
+**Sign-in and sync are off for now.** Their backend was switched off on purpose in December 2026. The Mac app still works
+on its own. See [`TODO.md`](TODO.md).
+
 Spec: [`understanding.md`](understanding.md). Status and known gaps: [`docs/STATUS.md`](docs/STATUS.md).
 
 ## Repo layout
@@ -52,7 +57,11 @@ Spec: [`understanding.md`](understanding.md). Status and known gaps: [`docs/STAT
 | `backend/` | Silicon Cell `silicon-mode`: schema/RPC migrations, retention job, smoke test. |
 | `shared/design/` | Design tokens + Allo font (Silicon Accounts look). |
 | `docs/` | Research notes, backend contract, ecosystem problems log (`docs/PROBLEMS.md`). |
-| `scripts/` | Release (sign + notarize + DMG), sound synthesis. |
+| `scripts/` | Mac release (sign + notarize + DMG), phone builds, sound synthesis, and `smctl` to drive a debug build. |
+
+Each main folder has its own README: [Mac](apps/mac/README.md), [iPhone](apps/ios/README.md),
+[Android](apps/android/README.md), [website](web/README.md) and [backend](backend/README.md).
+When you change code in a folder, update its README and its "Last updated" date.
 
 ## Mac app
 
