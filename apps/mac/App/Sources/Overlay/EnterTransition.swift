@@ -232,11 +232,11 @@ enum OverlayWarmup {
     }
 }
 
-/// Every effect the countdown and the entrance/exit draw, stacked at a tiny size.
+/// The entrance, exit and panic effects, stacked at a tiny size.
 private struct OverlayWarmupView: View {
     static let side: CGFloat = 8
     /// Blur pipelines are specialised by radius: warm the ones the transitions pass through
-    /// (face 30 → 0, exit to 24, the face behind the unlock sheet at 22, the countdown digit).
+    /// (face 30 → 0, exit to 24, the face behind the unlock sheet at 22).
     static let blurRadii: [CGFloat] = [0.5, 1, 2, 3, 4, 6, 8, 10, 12, 14, 18, 22, 26, 30]
     /// The selected face, mid-entrance.
     @State private var faceStage: OverlayStage = {
@@ -249,20 +249,10 @@ private struct OverlayWarmupView: View {
         ZStack {
             SiliconModeFaceStage(stage: faceStage, displayID: 0)
                 .environment(AppModel.shared)
-            // The countdown's numeral and shade: a linear gradient, a shadowed numeral, a mask.
-            ZStack {
-                LinearGradient(colors: [.black.opacity(0.4), .clear], startPoint: .top, endPoint: .bottom)
-                Text("5")
-                    .font(Theme.allo(4, .medium))
-                    .foregroundStyle(.white)
-                    .shadow(color: .black.opacity(0.35), radius: 6)
-            }
-            .mask { LinearGradient(colors: [.black, .clear], startPoint: .top, endPoint: .bottom) }
-            .blur(radius: 2)
             ForEach(Self.blurRadii, id: \.self) { r in
                 sample.compositingGroup().scaleEffect(1.02).blur(radius: r).opacity(0.5)
             }
-            // Liquid Glass (furniture, chrome, the countdown's button).
+            // Liquid Glass (furniture, chrome).
             Color.clear.overlayGlass(tint: .black.opacity(0.18), in: Capsule())
             // The panic glitch.
             sample

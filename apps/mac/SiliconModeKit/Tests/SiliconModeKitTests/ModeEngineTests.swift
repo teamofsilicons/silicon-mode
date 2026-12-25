@@ -7,9 +7,13 @@ struct Rig {
     var t: Double = 100
     var events: [ModeEngine.ModeEvent] = []
     var agents = 2
+    /// When the last key press or pointer move happened (nil: no idle reading).
+    var lastInput: Double?
+    var handsFree: HandsFreeActivity?
 
     init(_ configure: (inout ModeSettings) -> Void = { _ in }) {
         var s = ModeSettings()
+        s.tiltIdleSeconds = 0 // The lid alone. `TiltIdleTests` covers waiting for the user to let go.
         configure(&s)
         engine = ModeEngine(settings: s)
     }
@@ -18,7 +22,8 @@ struct Rig {
         let steps = Int(seconds * 30)
         for _ in 0..<max(1, steps) {
             t += 1.0 / 30
-            events += engine.update(now: t, angle: angle, agentsRunning: agents)
+            events += engine.update(now: t, angle: angle, agentsRunning: agents,
+                                    idleSeconds: lastInput.map { t - $0 }, handsFreeActivity: handsFree)
         }
     }
 
@@ -28,8 +33,15 @@ struct Rig {
         for i in 1...steps {
             t += 1.0 / 30
             let a = from + (to - from) * Double(i) / Double(steps)
-            events += engine.update(now: t, angle: a.rounded(), agentsRunning: agents)
+            events += engine.update(now: t, angle: a.rounded(), agentsRunning: agents,
+                                    idleSeconds: lastInput.map { t - $0 }, handsFreeActivity: handsFree)
         }
+    }
+
+    /// Type (or move the pointer) every half second for `seconds`.
+    mutating func use(_ angle: Double, for seconds: Double) {
+        for _ in 0..<Int(seconds * 2) { lastInput = t; hold(angle, for: 0.5) }
+        lastInput = t
     }
 
     mutating func cmd(_ c: ModeEngine.Command) {
@@ -345,6 +357,38 @@ struct Rig {
 import Foundation
 
 @Suite struct InactivityTests {
+    @Test(arguments: [HandsFreeActivity.whatsAppCall, .callOrMeeting, .video, .camera, .screenInUse])
+    func activityCancelsEvenOnTheLastTickAndStartsAFreshIdleInterval(_ activity: HandsFreeActivity) {
+        var e = ModeEngine()
+        e.update(now: 180, angle: nil, agentsRunning: 1, idleSeconds: 180)
+        #expect(e.update(now: 185, angle: nil, agentsRunning: 1, idleSeconds: 185,
+                         handsFreeActivity: activity) == [.countdownCancelled(.handsFreeActivity)])
+        #expect(e.phase == .idle && e.armed)
+        e.update(now: 900, angle: nil, agentsRunning: 0, handsFreeActivity: activity)
+        e.update(now: 910, angle: nil, agentsRunning: 1, idleSeconds: 910)
+        e.update(now: 1089.99, angle: nil, agentsRunning: 1, idleSeconds: 1089.99)
+        #expect(e.phase == .idle)
+        #expect(e.update(now: 1090, angle: nil, agentsRunning: 1, idleSeconds: 1090) == [.countdownStarted(duration: 5)])
+    }
+
+    @Test func handsFreeBlocksInstantEntryButLeavesManualAndLockAlone() {
+        var e = ModeEngine()
+        e.settings.countdownSeconds = 0
+        e.settings.tiltIdleSeconds = 0
+        for tick in 0...60 {
+            e.update(now: Double(tick) / 30, angle: 110, agentsRunning: 1, idleSeconds: 900, handsFreeActivity: .whatsAppCall)
+        }
+        #expect(e.phase == .idle)
+        for tick in 61...120 {
+            e.update(now: Double(tick) / 30, angle: 55, agentsRunning: 1, idleSeconds: 900, handsFreeActivity: .video)
+        }
+        #expect(e.phase == .idle)
+        e.handle(.enterNow, now: 6)
+        #expect(e.phase.active?.trigger == .manual)
+        #expect(e.update(now: 66, angle: nil, agentsRunning: 1, handsFreeActivity: .callOrMeeting) == [.locked])
+        #expect(e.phase.active?.locked == true)
+    }
+
     @Test func startsAtThreeMinutesAndStaysOpenThroughGrace() {
         var e = ModeEngine()
         #expect(e.update(now: 179, angle: 110, agentsRunning: 1, idleSeconds: 179.99).isEmpty)
@@ -436,5 +480,123 @@ import Foundation
         #expect(r.engine.phase.isCountdown)
         r.hold(55, for: 5)
         #expect(r.engine.phase.active?.trigger == .tilt)
+    }
+}
+
+/// Lid entry with the default ten-second wait: a tilt starts it, using the Mac lying down doesn't.
+@Suite struct TiltIdleTests {
+    /// The lid was up and in use, and has just come down to `angle`.
+    private func lowered(to angle: Double = 65) -> Rig {
+        var r = Rig { $0.tiltIdleSeconds = 10 }
+        r.use(110, for: 5)
+        r.move(from: 110, to: angle, over: 1)
+        return r
+    }
+
+    @Test func startsTenSecondsAfterLettingGo() {
+        var r = lowered()
+        r.hold(65, for: 9.5)
+        #expect(r.engine.phase == .idle)
+        r.hold(65, for: 1.5)
+        #expect(r.engine.phase.isCountdown)
+        r.hold(65, for: 5)
+        #expect(r.engine.phase.active?.trigger == .tilt)
+    }
+
+    @Test func movingTheLidCountsAsUseHoweverLongTheKeyboardWasIdle() {
+        var r = Rig { $0.tiltIdleSeconds = 10 }
+        r.lastInput = r.t
+        r.hold(110, for: 60) // reading, hands off
+        r.move(from: 110, to: 65, over: 1)
+        r.hold(65, for: 8)
+        #expect(r.engine.phase == .idle)
+        r.move(from: 65, to: 58, over: 0.5)
+        r.hold(58, for: 9)
+        #expect(r.engine.phase == .idle)
+        r.hold(58, for: 2)
+        #expect(r.engine.phase.isCountdown)
+    }
+
+    @Test func workingLyingDownThenReadingDoesNotStart() {
+        var r = lowered()
+        r.use(65, for: 30)
+        #expect(r.engine.lidLowInUse)
+        r.hold(65, for: 170) // reading an agent's reply
+        #expect(r.drain().isEmpty)
+        r.hold(65, for: 11)  // three minutes: gone
+        #expect(r.engine.phase.isCountdown)
+    }
+
+    @Test func aTouchCancelsTheCountdownAndItStaysAway() {
+        var r = lowered()
+        r.hold(65, for: 12)
+        #expect(r.engine.phase.isCountdown)
+        r.use(65, for: 0.5)
+        #expect(r.drain().contains(.countdownCancelled(.inputResumed)))
+        r.hold(65, for: 120)
+        #expect(r.drain().isEmpty)
+        #expect(r.engine.armed) // not a decline: no minute with the lid up needed
+    }
+
+    @Test func raisingOrLoweringFurtherIsANewTilt() {
+        var r = lowered()
+        r.use(65, for: 20)
+        r.move(from: 65, to: 60, over: 0.5) // a small adjustment isn't
+        r.hold(60, for: 30)
+        #expect(r.engine.phase == .idle)
+        r.move(from: 60, to: 50, over: 0.5)
+        r.hold(50, for: 11)
+        #expect(r.engine.phase.isCountdown)
+
+        r = lowered()
+        r.use(65, for: 20)
+        r.move(from: 65, to: 90, over: 0.5)
+        #expect(!r.engine.lidLowInUse)
+        r.move(from: 90, to: 65, over: 0.5)
+        r.hold(65, for: 11)
+        #expect(r.engine.phase.isCountdown)
+    }
+
+    @Test func watchingAVideoLyingDownDoesNotStart() {
+        var r = lowered()
+        r.handsFree = .video
+        r.hold(65, for: 600)
+        r.handsFree = nil
+        r.hold(65, for: 170) // the idle reading is hours old, the video isn't
+        #expect(r.drain().isEmpty)
+    }
+
+    @Test func aCallCancelsATiltCountdown() {
+        var r = lowered()
+        r.hold(65, for: 12)
+        r.handsFree = .callOrMeeting
+        r.hold(65, for: 0.1)
+        #expect(r.drain().contains(.countdownCancelled(.handsFreeActivity)))
+    }
+
+    @Test func anAgentStartedLyingDownDoesNotStartIt() {
+        var r = lowered()
+        r.agents = 0
+        r.use(65, for: 20)
+        r.hold(65, for: 2)
+        r.agents = 1 // the prompt just sent
+        r.hold(65, for: 60)
+        #expect(r.engine.phase == .idle)
+    }
+
+    @Test func withoutAnIdleReadingItWaits() {
+        var r = Rig { $0.tiltIdleSeconds = 10 }
+        r.hold(65, for: 60)
+        #expect(r.engine.phase == .idle)
+    }
+
+    @Test func settingSurvivesUpgradesAndIsClamped() throws {
+        let old = try JSONDecoder().decode(ModeSettings.self, from: Data(#"{"thresholdAngle":70}"#.utf8))
+        #expect(old.tiltIdleSeconds == 10)
+        var s = old
+        s.tiltIdleSeconds = 25
+        #expect(try JSONDecoder().decode(ModeSettings.self, from: JSONEncoder().encode(s)).tiltIdleSeconds == 25)
+        s.tiltIdleSeconds = 900
+        #expect(s.sanitized().tiltIdleSeconds == 60)
     }
 }

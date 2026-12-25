@@ -142,6 +142,21 @@ applies it (question → `answered`) → *Done*, then the card leaves. If anothe
 `resolved_on_mac`), the card says *Answered on the Mac / on the web / on Android · <option>*.
 Expired / cancelled questions say so.
 
+## Device build (real iPhones, no App Store)
+
+`scripts/build-mobile.sh ios` archives Release and exports it with development signing (method
+`debugging`, automatic, team `LTBSK59BJ2`) to `dist/SiliconMode-ios-<version>-<build>.ipa`, then prints
+the device UDIDs its profile covers. Install on a connected or Wi-Fi-paired phone:
+
+```sh
+xcrun devicectl list devices
+xcrun devicectl device install app --device <udid> dist/SiliconMode-ios-0.1.0-1.ipa
+```
+
+A phone that isn't registered on the team won't take it: plug it in and run once from Xcode (which
+registers it), or add it in the Developer site, then re-run the script. For testers outside the team,
+use TestFlight (below).
+
 ## Release
 
 1. Bump `MARKETING_VERSION` / `CURRENT_PROJECT_VERSION` in `apps/ios/project.yml`.

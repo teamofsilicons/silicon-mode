@@ -206,7 +206,7 @@ private extension View {
 // MARK: - Control (grace / locked)
 
 /// Bottom-right glass control. During the grace period: "Turn Off · No PIN for 0:42" with a
-/// draining ring. Once locked it morphs into "Unlock".
+/// draining ring; esc does the same. Once locked it morphs into "Unlock".
 struct SiliconModeControl: View {
     enum TouchIDStatus {
         case off, ready, paused
@@ -280,6 +280,7 @@ struct SiliconModeControl: View {
                         Text("Turn Off")
                             .font(.headline)
                             .foregroundStyle(.primary)
+                        EscKeyCap()
                         // The time is what matters: primary, the words around it secondary (all
                         // primary in the final stretch).
                         Text("No PIN for \(Text(Self.clock(g)).foregroundStyle(.primary))")

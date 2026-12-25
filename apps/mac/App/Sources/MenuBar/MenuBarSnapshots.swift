@@ -19,8 +19,8 @@ enum MenuBarSnapshots {
             card("menubar-questions", dark: true, demo: questionsDemo, height: 980, selection: "q:demo-q"),
             card("menubar-questions-light", dark: false, demo: questionsDemo, height: 980),
             card("menubar-paused", dark: false, demo: pausedDemo, height: 760),
-            SnapshotItem(id: "menubar-headers", size: CGSize(width: 900, height: 760), dark: true) { AnyView(HeaderGallery()) },
-            SnapshotItem(id: "menubar-headers-light", size: CGSize(width: 900, height: 760), dark: false) { AnyView(HeaderGallery()) },
+            SnapshotItem(id: "menubar-headers", size: CGSize(width: 900, height: 900), dark: true) { AnyView(HeaderGallery()) },
+            SnapshotItem(id: "menubar-headers-light", size: CGSize(width: 900, height: 900), dark: false) { AnyView(HeaderGallery()) },
             // The real panel root wired to the live (unstarted) AppModel: exercises the connectors.
             SnapshotItem(id: "menubar-panel-live", size: CGSize(width: MB.width + MB.margin.leading + MB.margin.trailing, height: 560), dark: true) {
                 let p = MenuPanelPresentation()
@@ -118,6 +118,8 @@ private struct HeaderGallery: View {
             ("Paused", HeaderState(mode: .off(.paused(now.addingTimeInterval(3600))), angle: 96, threshold: 75, hotkey: true)),
             ("Re-arming", HeaderState(mode: .off(.rearming(42)), angle: 101, threshold: 75, hotkey: true)),
             ("No sensor", HeaderState(mode: .off(.noSensor), angle: nil, threshold: 75, hotkey: false)),
+            ("In a meeting", HeaderState(mode: .off(.handsFree(.callOrMeeting)), angle: 110, threshold: 75, hotkey: true)),
+            ("WhatsApp call", HeaderState(mode: .off(.handsFree(.whatsAppCall)), angle: 102, threshold: 75, hotkey: true)),
             ("Countdown", HeaderState(mode: .countdown(remaining: 2.4, duration: 5), angle: 61, threshold: 75, hotkey: true)),
             ("Active · grace", HeaderState(mode: .active(since: now.addingTimeInterval(-18), grace: 42, locked: false, panicking: false), angle: 58, threshold: 75, hotkey: true)),
             ("Active · locked", HeaderState(mode: .active(since: now.addingTimeInterval(-745), grace: nil, locked: true, panicking: false), angle: 57, threshold: 75, hotkey: true)),

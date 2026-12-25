@@ -6,11 +6,21 @@ coding agents work — and keeps it awake, locked and watched until you come bac
 Each connected Silicon counts as one active agent, even with no ISI sessions. It stays **Connected**
 until it disconnects. ISI questions and activity appear under the same Silicon.
 
-With an active agent, tilt the lid below 75° or leave the Mac idle for 3 minutes. A 5-second countdown
+With an active agent, tilt the lid below 75° and let go, or leave the Mac idle for 3 minutes. A 5-second countdown
 appears before Silicon Mode opens with a face (Koi, Embers, Night Shift, Bounce, Desk or Orbit), live agent stats,
-tail logs and questions you can answer. Keyboard or pointer input cancels an inactivity countdown.
+tail logs and questions you can answer. Any key, pointer or lid movement cancels the countdown. Esc
+does too, without reaching the app you were in.
+
+Tilt starts after 10 seconds without typing, pointer or lid movement (Settings → Silicon Mode). If you
+keep using the Mac with the lid low, for example lying down, tilt waits for 3 idle minutes instead,
+until you raise the lid or lower it at least 10° further. Neither trigger starts during detected calls,
+meetings and video playback, and the waits start over when they end. The menu bar shows why it is
+waiting. Manual entry always works.
+Detection checks macOS display sleep requests and whether audio devices or a physical camera are in
+use. It reads no audio, video or window titles. Apps that expose none of these signals can be missed.
 Choose either trigger or both in Settings → Silicon Mode. Inactivity works without a lid sensor
-and always requires an active agent. You can turn Silicon Mode off freely for the first minute.
+and always requires an active agent. For the first minute, press Esc or click Turn Off to leave
+without a PIN.
 After that it locks. Closing the lid with an active agent triggers the alarm.
 
 Unlock with a 6-digit PIN or Touch ID. Settings → Unlock lets you change the PIN with Touch ID
@@ -81,6 +91,8 @@ Without tilting the lid (debug builds):
 # simulate a lid angle, enter now, unlock, pick a face, dump state to ~/Library/Application Support/Silicon Mode/debug-state.json
 swift -e 'import Foundation; DistributedNotificationCenter.default().postNotificationName(.init("ai.tos.mode.debug"), object: "angle=60", deliverImmediately: true)'
 ```
+
+A simulated angle follows the same rules, so leave the keyboard and pointer alone for 10 seconds.
 
 Commands: `angle=<deg>|angle=off`, `enter`, `cancel`, `turnoff`, `unlock=<pin>`, `face=<id>`, `unlockui`, `dump`.
 Headless view renders: `"Silicon Mode.app/Contents/MacOS/Silicon Mode" --snapshot list`.

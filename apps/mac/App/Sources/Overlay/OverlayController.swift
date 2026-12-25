@@ -7,18 +7,8 @@ import os
 /// roots in each panel read it (so all displays animate in lockstep).
 @MainActor @Observable
 final class OverlayStage {
-    enum CountdownExit: Equatable { case retract, handoff }
-
-    // Countdown strip
-    /// Drives the blur growing down from the top edge (true) / retracting (false).
-    var countdownVisible = false
-    /// How the strip leaves: retract upward (cancelled) or hand off to the enter animation.
-    var countdownExit: CountdownExit = .retract
-    /// Monotonic start + length of the countdown being shown (mirrors the engine).
-    var countdownStart: Double = 0
-    var countdownDuration: Double = 5
-    /// Remaining seconds frozen at the moment the countdown ended (for the exit animation).
-    var countdownFrozenRemaining: Double?
+    /// Keep the last digit while the panel fades out, even after the engine changes phase.
+    var countdownDigit = 5
 
     // Silicon Mode windows
     /// When the enter animation started (nil = show fully, no animation).
@@ -65,7 +55,7 @@ final class OverlayController {
     static let prewarmDelay: Double = 2
 
     /// State of the countdown windows.
-    let countdownStage = OverlayStage()
+    private let countdownStage = OverlayStage()
     /// State of the Silicon Mode windows on screen. Each set of mode windows has its own stage,
     /// made with it (`OverlayStage.live()`).
     private(set) var stage = OverlayStage()
@@ -75,7 +65,7 @@ final class OverlayController {
     private var countdownTeardown: DispatchWorkItem?
     /// The countdown windows are on screen (otherwise, if they exist, they are prewarmed).
     private var countdownShown = false
-    private var countdownShownAt: CFTimeInterval?
+    private var prewarmResumeAt: CFTimeInterval = 0
 
     /// Silicon Mode windows on screen (entering, active or exiting), by display.
     private var modePanels: [CGDirectDisplayID: OverlayPanel] = [:]
@@ -116,67 +106,55 @@ final class OverlayController {
 
     // MARK: Countdown
 
+    func updateCountdown(remaining: Double) {
+        let digit = CountdownView.digit(remaining)
+        guard digit != countdownStage.countdownDigit else { return }
+        guard countdownShown, countdownTeardown == nil else {
+            countdownStage.countdownDigit = digit
+            return
+        }
+        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        prewarmResumeAt = CACurrentMediaTime() + 0.2
+        withAnimation(reduce ? nil : .easeInOut(duration: 0.18)) {
+            countdownStage.countdownDigit = digit
+        }
+        if model.settings.uiSoundsEnabled { model.sounds.playTick(remaining: digit) }
+    }
+
     func showCountdown() {
+        guard !countdownShown || countdownTeardown != nil else { return }
         countdownTeardown?.cancel()
         countdownTeardown = nil
         installScreenObserver()
 
-        let s = countdownStage
         let fresh = countdownPanel == nil
-        let appearing = fresh || !s.countdownVisible
-        if appearing { OverlayTiming.begin(.countdown, fresh ? "cold" : (countdownShown ? "reused" : "prewarmed")) }
-
-        s.countdownExit = .retract
-        s.countdownFrozenRemaining = nil
-        s.countdownStart = MonotonicClock.now()
-        s.countdownDuration = max(model.settings.countdownSeconds, 0.1)
-        if case .countdown(let start, let duration, _) = model.phase {
-            s.countdownStart = start
-            s.countdownDuration = duration
-        }
-
-        if fresh { buildCountdownPanels() }
-        layoutCountdown()
+        OverlayTiming.begin(.countdown, fresh ? "cold" : (countdownShown ? "reused" : "prewarmed"))
+        if fresh { buildCountdownPanels() } else { layoutCountdown() }
+        let duration = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion ? 0.16 : 0.36
+        countdownPanel?.fadeCountdown(show: true, duration: duration)
+        countdownButtonPanel?.fadeCountdown(show: true, duration: duration)
         countdownButtonPanel?.ignoresMouseEvents = false
         countdownPanel?.orderFrontRegardless()
         countdownButtonPanel?.orderFrontRegardless()
         countdownShown = true
-        if appearing { countdownShownAt = CACurrentMediaTime() }
+        prewarmResumeAt = CACurrentMediaTime() + 0.5
         OverlayTiming.point(.countdown, "panels-ordered-front")
 
-        if appearing {
-            // Let the first frame render collapsed so the blur visibly grows down from the edge.
-            DispatchQueue.main.async { [weak self] in
-                guard let self, self.countdownShown, self.countdownTeardown == nil else { return }
-                OverlayTiming.point(.countdown, "grow-start")
-                self.countdownStage.countdownVisible = true
-            }
-        }
-        // The entry follows the countdown: have its windows ready by then (after the strip's own
-        // entrance, so building them doesn't stall it).
-        if prewarmEnabled, !isModeShown, !warmReady() { schedulePrewarm(after: 1) }
+        // On a cold launch, build the entry windows between the fade and the first tick.
+        if prewarmEnabled, !isModeShown, !warmReady() { schedulePrewarm(after: 0.5) }
     }
 
-    func hideCountdown() {
+    func hideCountdown(handoff: Bool = false) {
         guard countdownShown, countdownTeardown == nil else { return }
-        let s = countdownStage
-        // Called before the engine's phase is mirrored, so this is still the live countdown.
-        if case .countdown(let start, let duration, _) = model.phase {
-            s.countdownFrozenRemaining = max(0, duration - (MonotonicClock.now() - start))
-        } else {
-            s.countdownFrozenRemaining = 0
-        }
-        s.countdownVisible = false
         countdownButtonPanel?.ignoresMouseEvents = true
-        OverlayTiming.end(.countdown, "hidden")
-        scheduleCountdownTeardown(after: 0.55)
-    }
-
-    private func scheduleCountdownTeardown(after delay: Double) {
-        countdownTeardown?.cancel()
+        let reduce = NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+        let duration = reduce ? 0.16 : (handoff ? 0.5 : 0.26)
+        countdownPanel?.fadeCountdown(show: false, duration: duration)
+        countdownButtonPanel?.fadeCountdown(show: false, duration: min(0.18, duration))
+        OverlayTiming.end(.countdown, handoff ? "handoff" : "hidden")
         let work = DispatchWorkItem { [weak self] in self?.tearDownCountdown() }
         countdownTeardown = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        DispatchQueue.main.asyncAfter(deadline: .now() + duration + 0.05, execute: work)
     }
 
     /// Safe to call more than once. A fresh (prewarmed) strip follows once idle.
@@ -188,20 +166,23 @@ final class OverlayController {
         countdownPanel = nil
         countdownButtonPanel = nil
         countdownShown = false
-        countdownStage.countdownVisible = false
         schedulePrewarm()
     }
 
     private func buildCountdownPanels() {
         let strip = OverlayPanel(frame: .zero, level: Self.countdownLevel)
         strip.ignoresMouseEvents = true
-        strip.host(CountdownView(stage: countdownStage).environment(model), timingLabel: "countdown-layout")
         countdownPanel = strip
 
         let button = OverlayPanel(frame: .zero, level: Self.countdownLevel)
         button.ignoresMouseEvents = true
-        button.host(CountdownCancelButton(stage: countdownStage).environment(model))
         countdownButtonPanel = button
+        layoutCountdown()
+        CountdownNumber.preload(height: strip.frame.height, scale: strip.backingScaleFactor)
+        strip.host(CountdownView(stage: countdownStage), timingLabel: "countdown-layout")
+        button.host(CountdownCancelButton().environment(model))
+        strip.buildLayers()
+        button.buildLayers()
     }
 
     private func layoutCountdown() {
@@ -229,15 +210,7 @@ final class OverlayController {
         OverlayTiming.begin(.enter, warm ? "prewarmed" : "cold")
         installScreenObserver()
 
-        // The countdown (if any) hands off: its number blurs away while Silicon Mode fades in
-        // above it; its own blur goes once the night base covers it.
-        if countdownShown {
-            OverlayTiming.end(.countdown, "handoff")
-            countdownStage.countdownExit = .handoff
-            countdownStage.countdownVisible = false
-            countdownButtonPanel?.ignoresMouseEvents = true
-            scheduleCountdownTeardown(after: 1.1)
-        }
+        hideCountdown(handoff: true)
 
         // Adopt the prewarmed windows; without them, build the same windows right now (the
         // first frame then waits for that).
@@ -466,6 +439,16 @@ final class OverlayController {
     private func schedulePrewarm(after delay: Double = OverlayController.prewarmDelay) {
         guard prewarmEnabled else { return }
         stopPrewarm()
+        // A tilt can settle before the heavier, delayed warm-up starts.
+        if countdownPanel == nil {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, self.canPrewarm, self.countdownPanel == nil else { return }
+                OverlayTiming.measure(.prewarm, "countdown windows") {
+                    self.countdownStage.countdownDigit = CountdownView.digit(self.model.settings.countdownSeconds)
+                    self.buildCountdownPanels()
+                }
+            }
+        }
         let work = DispatchWorkItem { [weak self] in self?.prewarm() }
         prewarmWork = work
         DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
@@ -506,15 +489,6 @@ final class OverlayController {
         if !topWarmed {
             steps.append(("furniture/chrome layer, once", { [unowned self] in warmTopOnce() }))
         }
-        if countdownPanel == nil {
-            steps.append(("countdown windows", { [unowned self] in
-                guard countdownPanel == nil else { return }
-                buildCountdownPanels()
-                layoutCountdown()
-                countdownPanel?.buildLayers()
-                countdownButtonPanel?.buildLayers()
-            }))
-        }
         // Only when a sound can play: with every sound off, nothing should start the output device.
         if !audioWarmed, model.soundsMayPlay {
             steps.append(("audio engine", { [unowned self] in
@@ -538,11 +512,11 @@ final class OverlayController {
             return OverlayTiming.end(.prewarm, "ready (footprint \(OverlayTiming.footprintMB()) MB)")
         }
         guard canPrewarm else { return OverlayTiming.end(.prewarm, "stopped (overlay in use)") }
-        // Not while the countdown strip makes its entrance.
-        if countdownShown, let shown = countdownShownAt, CACurrentMediaTime() - shown < 1 {
+        let wait = prewarmResumeAt - CACurrentMediaTime()
+        if countdownShown, wait > 0 {
             let work = DispatchWorkItem { [weak self] in self?.runPrewarm(steps) }
             prewarmWork = work
-            DispatchQueue.main.asyncAfter(deadline: .now() + 1 - (CACurrentMediaTime() - shown), execute: work)
+            DispatchQueue.main.asyncAfter(deadline: .now() + wait, execute: work)
             return
         }
         OverlayTiming.measure(.prewarm, label, step)
@@ -656,10 +630,20 @@ final class OverlayController {
     /// Returns true when the key was consumed.
     private func handleKey(_ keyCode: UInt16, isRepeat: Bool) -> Bool {
         guard isModeShown else { return false }
-        // Typing into a text field (e.g. answering an agent in the HUD) is never intercepted.
-        if NSApp.keyWindow?.firstResponder is NSTextView { return false }
         let m = model
         let escape: UInt16 = 53
+        // No PIN needed yet: esc goes straight back. While answering an agent it leaves the field first.
+        if keyCode == escape, m.isActive, !m.isLocked, !m.unlockPresented, !isRepeat {
+            if let window = NSApp.keyWindow, let text = window.firstResponder as? NSTextView, text.isEditable {
+                if text.hasMarkedText() { return false }
+                window.makeFirstResponder((window as? OverlayPanel)?.inputView)
+            } else {
+                m.turnOff()
+            }
+            return true
+        }
+        // Typing into a text field (e.g. answering an agent in the HUD) is never intercepted.
+        if NSApp.keyWindow?.firstResponder is NSTextView { return false }
         if m.unlockPresented {
             if keyCode == escape {
                 withAnimation(Theme.Motion.slow) { m.unlockPresented = false }

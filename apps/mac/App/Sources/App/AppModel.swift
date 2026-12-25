@@ -22,12 +22,15 @@ final class AppModel {
     // MARK: Mode state (mirrors the engine, for SwiftUI)
     private(set) var phase: ModeEngine.Phase = .idle
     private(set) var armed = true
+    /// Somebody uses the Mac with the lid below the trigger angle, so tilt waits longer.
+    private(set) var lidLowInUse = false
     private(set) var angle: Double?
     private(set) var sensorAvailability: LidSensor.Availability = .notFound
     private(set) var countdownRemaining: Double?
     private(set) var graceRemaining: Double?
     private(set) var rearmRemaining: Double?
     private(set) var autoPausedUntil: Date?
+    private(set) var handsFreeActivity: HandsFreeActivity?
     /// Wall-clock time Silicon Mode was entered (for "active for 12m").
     private(set) var enteredAt: Date?
     /// Set when the user picks "Unlock" in the overlay; shows the PIN pad / Touch ID.
@@ -203,15 +206,20 @@ final class AppModel {
             LockMarker.clear()
         }
 
-        // ⌃⌥S
-        hotKeys.onPress = { [weak self] in self?.toggleFromShortcut() }
-        if settings.hotkeyEnabled { hotKeys.register() }
+        // ⌃⌥S, and esc while a countdown shows
+        hotKeys.onPress = { [weak self] key in
+            switch key {
+            case .toggle: self?.toggleFromShortcut()
+            case .escape: self?.cancelCountdown()
+            }
+        }
+        if settings.hotkeyEnabled { hotKeys.register(.toggle) }
 
         // Dev builds also *unregister* themselves, cleaning up any earlier registration.
         LoginItem.sync(enabled: Flags.noLoginItem ? false : settings.launchAtLogin)
         account.restore()
         cloud.attach(model: self)
-        // Build the next countdown's and entry's windows while idle (a couple of seconds in).
+        // Prepare the countdown first, then the larger entry windows while idle.
         overlay.startPrewarming()
     }
 
@@ -223,26 +231,58 @@ final class AppModel {
         let reading = simulatedAngle ?? lid.angle
         publishAngle(reading, now: now)
 
-        let idle = inputIdleTime(now: now)
-        let events = engine.update(now: now, angle: reading, agentsRunning: runningAgents, idleSeconds: idle)
+        // Recheck at the deadline so a call starting on the last tick can still cancel.
+        // Only an inactivity countdown can wait for the probe, never tilt or an active lock.
+        let finalCheck: Bool
+        if case .countdown(let start, let duration, .inactivity) = phase {
+            finalCheck = now >= start + duration && (idleSample?.time ?? -.infinity) < start + duration
+        } else {
+            finalCheck = false
+        }
+        let idle = inputIdleTime(now: now, finalCheck: finalCheck)
+        if finalCheck, let idle, idle >= ModeEngine.inactivitySeconds, handsFreeActivity == nil { return }
+        let events = engine.update(now: now, angle: reading, agentsRunning: runningAgents,
+                                   idleSeconds: idle, handsFreeActivity: handsFreeActivity)
         // Publish the new state first: effects (hold policy, cloud status, overlay) read it.
         syncFromEngine(now: now)
         apply(events)
     }
 
-    // Quartz reports elapsed time only. Sample once a second until the countdown, then on
-    // each tick so even input at the very end cancels. No event tap or keystroke capture.
+    // Pair each idle reading with a background activity check, including the first one after
+    // launch. Don't start a countdown from an unchecked Quartz reading, even for instant entry.
     @ObservationIgnored private var idleSample: (time: Double, seconds: Double)?
-    private func inputIdleTime(now: Double) -> Double? {
-        guard settings.autoEnterEnabled, settings.entryTriggers.inactivityEnabled, !isActive,
-              runningAgents > 0, autoPausedUntil == nil else { idleSample = nil; return nil }
-        if case .countdown(_, _, .tilt) = phase { return nil }
-        if !phase.isCountdown, let sample = idleSample, now - sample.time < 1 { return sample.seconds }
+    @ObservationIgnored private var checkingActivity = false
+    private func inputIdleTime(now: Double, finalCheck: Bool) -> Double? {
+        // Tilt only needs it while the lid is low.
+        guard settings.autoEnterEnabled, !isActive,
+              settings.entryTriggers.inactivityEnabled || engine.lidIsLow else {
+            idleSample = nil
+            if handsFreeActivity != nil { handsFreeActivity = nil }
+            return nil
+        }
+        let interval = phase.isCountdown ? 0.2 : 1.0
+        if !checkingActivity, finalCheck || now - (idleSample?.time ?? -.infinity) >= interval {
+            checkingActivity = true
+            Task {
+                let activity = await HandsFreeActivity.current()
+                checkingActivity = false
+                if handsFreeActivity != activity { handsFreeActivity = activity }
+                idleSample = (now, Self.quartzIdleSeconds())
+            }
+        }
+        // A stalled device query must neither freeze the countdown nor allow a stale entry.
+        // Read it with no agents or while paused too: the engine learns the lid is low but in use.
+        guard let idleSample, now - idleSample.time < 2 else { return nil }
+        // During the countdown check input on every tick, including the last one.
+        if phase.isCountdown { return Self.quartzIdleSeconds() }
+        // With the lid low, notice input right away. Never report more than the checked reading.
+        return engine.lidIsLow ? min(idleSample.seconds, Self.quartzIdleSeconds()) : idleSample.seconds
+    }
+
+    private static func quartzIdleSeconds() -> Double {
         // kCGAnyInputEventType isn't imported by Swift.
-        guard let anyInput = CGEventType(rawValue: UInt32.max) else { return nil }
-        let seconds = CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput)
-        idleSample = (now, seconds)
-        return seconds
+        guard let anyInput = CGEventType(rawValue: UInt32.max) else { return .nan }
+        return CGEventSource.secondsSinceLastEventType(.combinedSessionState, eventType: anyInput)
     }
 
     /// The engine gets every raw sample; the UI gets a steadied, whole-degree angle. The sensor
@@ -266,8 +306,10 @@ final class AppModel {
     private func syncFromEngine(now: Double) {
         if engine.phase != phase { phase = engine.phase }
         if engine.armed != armed { armed = engine.armed }
+        if engine.lidLowInUse != lidLowInUse { lidLowInUse = engine.lidLowInUse }
         let cd = engine.countdownRemaining(now: now)
         if cd != countdownRemaining { countdownRemaining = cd }
+        if let cd { overlay.updateCountdown(remaining: cd) }
         // Whole seconds (rounded up, as the "0:42" label shows them): the ring animates between
         // values itself, so publishing more often only re-renders the control.
         let gr = engine.graceRemaining(now: now).map { $0.rounded(.up) }
@@ -396,12 +438,17 @@ final class AppModel {
         for e in events {
             switch e {
             case .countdownStarted:
+                // Another app has the keyboard. Take esc from it, or cancelling here would also
+                // interrupt the agent in the terminal.
+                hotKeys.register(.escape)
                 overlay.showCountdown()
                 if settings.uiSoundsEnabled { sounds.play(.countdownStart) }
-            case .countdownCancelled:
+            case .countdownCancelled(let reason):
+                hotKeys.unregister(.escape)
                 overlay.hideCountdown()
-                if settings.uiSoundsEnabled { sounds.play(.dismiss) }
+                if settings.uiSoundsEnabled && reason != .handsFreeActivity { sounds.play(.dismiss) }
             case .entered:
+                hotKeys.unregister(.escape)
                 faceSessionsHeld = false
                 enteredAt = Date()
                 // The ledger starts from what runs right now (those count as seen running).
@@ -411,7 +458,6 @@ final class AppModel {
                 republishAgents()
                 pinRequiredForSession = pinVault.mayBeSet
                 unlockPresented = false
-                overlay.hideCountdown()
                 overlay.enter()
                 if settings.caffeinate { caffeinator.begin(reason: "Silicon Mode is active") }
                 kiosk.engage()
@@ -452,7 +498,7 @@ final class AppModel {
 
     private func applySettingsSideEffects(old: ModeSettings) {
         if settings.hotkeyEnabled != old.hotkeyEnabled {
-            settings.hotkeyEnabled ? hotKeys.register() : hotKeys.unregister()
+            settings.hotkeyEnabled ? hotKeys.register(.toggle) : hotKeys.unregister(.toggle)
         }
         if settings.launchAtLogin != old.launchAtLogin, !Flags.noLoginItem { LoginItem.sync(enabled: settings.launchAtLogin) }
         if settings.caffeinate != old.caffeinate, isActive {

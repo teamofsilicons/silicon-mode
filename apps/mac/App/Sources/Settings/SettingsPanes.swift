@@ -132,6 +132,11 @@ struct SettingsModePane: View {
                 SettingsCard {
                     SettingsTriggerPicker()
                     SettingsDivider(inset: 0)
+                    SettingsSliderRow(icon: "hand.raised", title: "Wait until you let go",
+                                      detail: "Starts after this long without typing, pointer or lid movement. If you keep using your Mac with the lid low, it waits 3 minutes.",
+                                      value: $model.settings.tiltIdleSeconds, range: 0...60, step: 5,
+                                      format: { SettingsFormat.duration($0, zero: "Don\u{2019}t wait") })
+                    SettingsDivider(inset: 54)
                     SettingsRow(icon: "cpu", title: "Require an active agent for lid tilt",
                                 detail: "A connected Silicon counts as active, even with no open sessions.") {
                         Toggle("Require agents for lid tilt", isOn: $model.settings.requireAgentsRunning).settingsSwitch()
@@ -162,9 +167,9 @@ struct SettingsModePane: View {
     private var triggerDescription: String {
         let angle = SettingsFormat.degrees(model.settings.thresholdAngle)
         switch model.settings.entryTriggers {
-        case .both: return "While an agent runs or a Silicon is connected, tilt below \(angle) or leave your Mac idle for 3 minutes."
-        case .tilt: return "Tilt below \(angle) and hold the lid steady."
-        case .inactivity: return "After 3 minutes without input while an agent runs or a Silicon is connected. Move the pointer or type to cancel."
+        case .both: return "Tilt below \(angle) and let go, or leave your Mac idle for 3 minutes with an active agent. Never during calls, meetings or videos."
+        case .tilt: return "Tilt below \(angle) and let go. Never during calls, meetings or videos."
+        case .inactivity: return "After 3 minutes idle with an active agent. Typing, moving the pointer, calls, meetings and videos reset the timer."
         }
     }
 
@@ -178,7 +183,7 @@ struct SettingsModePane: View {
             VStack(alignment: .leading, spacing: 2) {
                 Text(model.autoPausedUntil == nil ? "Pause auto-entry" : "Auto-entry paused")
                     .alloText(13, .medium).foregroundStyle(Theme.foreground)
-                Text(model.autoPausedUntil.map { "Until \($0.formatted(date: .omitted, time: .shortened))." } ?? "Lying down with a movie? Pause it for a while.")
+                Text(model.autoPausedUntil.map { "Until \($0.formatted(date: .omitted, time: .shortened))." } ?? "Stop automatic entry for a while.")
                     .alloText(12).foregroundStyle(Theme.textMuted)
             }
             Spacer()
@@ -211,7 +216,7 @@ struct SettingsDebugPane: View {
                     stateRow("Phase", phaseText)
                     stateRow("Lid angle", (SettingsRender.previewAngle ?? model.angle).map(SettingsFormat.degrees) ?? "—",
                              extra: simulating ? "simulated" : sensorText)
-                    stateRow("Lid trigger", model.armed ? "Armed" : "Re-arming", extra: model.rearmRemaining.map { "\(Int($0)) s" })
+                    stateRow("Lid trigger", model.lidLowInUse ? "In use, waits 3 min" : (model.armed ? "Armed" : "Re-arming"), extra: model.rearmRemaining.map { "\(Int($0)) s" })
                     stateRow("Countdown", model.countdownRemaining.map { String(format: "%.1f s", $0) } ?? "—")
                     stateRow("Grace", model.graceRemaining.map { "\(Int($0)) s" } ?? "—")
                     stateRow("Agents", "\(model.counts.running) active", extra: "\(model.counts.connected) connected · \(model.agentsNeedingAttention) need you · \(model.counts.finished) finished · \(model.counts.total) total")
@@ -311,12 +316,18 @@ struct SettingsDebugPane: View {
             m.simulatedAngle = min(t + 25, 150)
             try? await Task.sleep(for: .milliseconds(500))
             m.simulatedAngle = max(t - 15, 5)
-            try? await Task.sleep(for: .seconds(2))
+            let wait = m.settings.tiltIdleSeconds
+            if wait > 0 { note = "Lid lowered. Leave the keyboard and pointer alone for \(SettingsFormat.duration(wait))." }
+            let deadline = Date().addingTimeInterval(wait + 4)
+            while Date() < deadline, !m.phase.isCountdown, !m.isActive {
+                try? await Task.sleep(for: .milliseconds(200))
+            }
             if !m.phase.isCountdown && !m.isActive {
                 note = whyNoEntry()
                 m.simulatedAngle = previous
                 return
             }
+            note = nil
             await restoreWhenIdle(previous)
         }
     }
@@ -366,6 +377,7 @@ struct SettingsDebugPane: View {
         if model.settings.requireAgentsRunning && model.runningAgents == 0 {
             return "Lid tilt requires a running agent or a connected Silicon with your current settings."
         }
-        return "The countdown didn't start. The angle may not have settled yet. Try again."
+        if model.handsFreeActivity != nil { return "Automatic entry waits while a call, meeting or video is on." }
+        return "The countdown didn't start. Leave the keyboard and pointer alone after pressing Test, then try again."
     }
 }

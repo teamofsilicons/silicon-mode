@@ -212,6 +212,16 @@ final class OverlayPanel: NSPanel {
         frozenTopLayer = layer
     }
 
+    /// Commit the first frame with its fade already installed. A cancellation or restart
+    /// partway through picks up at the opacity currently on screen.
+    func fadeCountdown(show: Bool, duration: Double) {
+        guard let view = contentView, let layer = view.layer else { return }
+        let from = isVisible ? (layer.presentation()?.opacity ?? layer.opacity) : 0
+        view.alphaValue = show ? 1 : 0
+        Self.animate(layer, "opacity", from: from, to: view.alphaValue, duration: duration,
+                     delay: 0, show ? OverlayMotion.caEaseOut : OverlayMotion.caEaseInOut)
+    }
+
     // MARK: Blur-fade
 
     /// Entrance, all on Core Animation (the render server runs it: building the furniture or any
@@ -351,14 +361,14 @@ final class OverlayPanel: NSPanel {
         return true
     }
 
-    private static func findBackdrop(_ l: CALayer?) -> CALayer? {
+    static func findBackdrop(_ l: CALayer?) -> CALayer? {
         guard let l else { return nil }
         if String(describing: type(of: l)) == "CABackdropLayer" { return l }
         for s in l.sublayers ?? [] { if let b = findBackdrop(s) { return b } }
         return nil
     }
 
-    private static func caFilter(_ type: String) -> NSObject? {
+    static func caFilter(_ type: String) -> NSObject? {
         guard let cls = NSClassFromString("CAFilter") as? NSObject.Type,
               cls.responds(to: NSSelectorFromString("filterWithType:")) else { return nil }
         return cls.perform(NSSelectorFromString("filterWithType:"), with: type)?.takeUnretainedValue() as? NSObject
