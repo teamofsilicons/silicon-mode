@@ -1,16 +1,24 @@
-# Silicon Mode — status (2026-12-15, Mac app 0.1.6)
+# Silicon Mode — status
+
+Last updated: 2026-12-26
+
+**The backend is switched off.** It ran on Silicon Cells, which was turned off on purpose in December 2026. Sign-in,
+sync, the dashboard and answering from a phone do not work until Silicon Mode moves to Silicon Cloud, which is not built
+yet. The Mac app works on its own, without an account. [`TODO.md`](../TODO.md) has the steps for the move.
+
+The website offers Mac app 0.1.10. `main` has 0.1.11, which is not released.
 
 ## What exists
 
 | Piece | Where | State |
 |---|---|---|
 | Mac app | `apps/mac` (menu bar app, macOS 26+) | Built, signed + notarized DMG (`dist/`), tested end-to-end on this MacBook Pro (M1 Pro, real lid sensor) |
-| Backend | Silicon Cell `silicon-mode` (`backend/`) | Live: schema, RLS, RPCs, realtime, 15-min retention job, raised limits |
-| Accounts app | Draft Silicon App `silicon-mode` | Sign-in configured (email, Google, Apple, passkey; public client; redirects) |
-| Web | https://mode.teamofsilicons.com (`web/`, Vercel) | Live: landing, dashboard (`/app`, demo at `/app?demo`), native sign-in bounce pages, `/download` |
-| iPhone app | `apps/ios` (SwiftUI, iOS 26) | Verified in the simulator against the live backend. Device build (dev-signed IPA, `scripts/build-mobile.sh ios`) made 2026-11-28; not yet run on a real phone |
-| Android app | `apps/android` (Kotlin/Compose) | Verified on the emulator against the live backend. Signed release APK + AAB (`scripts/build-mobile.sh android`) made 2026-11-28; not yet run on a real phone |
-| Ecosystem fixes | `docs/PROBLEMS.md` | 14 problems logged; PRs teamofsilicons/silicon-cells#2, #3, #4 |
+| Backend | Silicon Cell `silicon-mode` (`backend/`) | **Off since December 2026**; its address no longer resolves. The repo keeps the schema, access rules, functions and the 15-minute cleanup job |
+| Accounts app | Draft Silicon App `silicon-mode` | Sign-in was configured (email, Google, Apple, passkey; public client; redirects). Not usable while the backend is off |
+| Web | https://mode.teamofsilicons.com (`web/`, Vercel) | Landing page, `/download` and the demo at `/app?demo` work. The dashboard (`/app`) and sign-in need the backend |
+| iPhone app | `apps/ios` (SwiftUI, iOS 26) | Verified in the simulator in November 2026, while the backend was on; only the demo works now. Device build (dev-signed IPA, `scripts/build-mobile.sh ios`) made 2026-11-28; not yet run on a real phone |
+| Android app | `apps/android` (Kotlin/Compose) | Verified on the emulator in November 2026, while the backend was on; it stops at sign-in now. Signed release APK + AAB (`scripts/build-mobile.sh android`) made 2026-11-28; not yet run on a real phone |
+| Ecosystem fixes | `docs/PROBLEMS.md` | 14 problems logged; PRs teamofsilicons/silicon-cells#2, #3, #4 are still open, and that repo is archived |
 
 ## Try it
 
@@ -19,9 +27,11 @@
    into your config — with a backup, reversible from Settings → Agents), pick a face.
 3. While an agent works, tilt the lid below 75° and let go for ten seconds, or leave the Mac idle for three minutes. The default countdown lasts five seconds; any input cancels it. ⌃⌥S enters right away, and Esc leaves during the first minute.
 4. Menu bar icon → agents, questions you can answer, pause, Stats, Settings.
-5. Settings → Account → sign in to sync to the phone/web apps.
+5. Settings → Account → sign in to sync to the phone/web apps (does not work while the backend is off).
 
 ## Verified on this Mac (real screen, not mocks)
+
+The two cloud checks below were made in November 2026, while the backend was on.
 
 - Lid angle read live (IOKit HID, 30 Hz); countdown with real progressive blur over the menu bar and notch;
   blur-fade entry and exit; faces.
@@ -116,11 +126,11 @@
 - **⌃⌥S** physically pressed (registered via Carbon; no Accessibility permission needed).
 - **Real browser sign-in** on Mac/web/phones (needs a person at Silicon Accounts); every hop after the
   browser was tested with a real si:tos session.
-- **Memory** still grows ~100 MB/hour in Silicon Mode: the entrance effect keeps an offscreen
-  render pass alive after the face settles. A fix (drop the effect once settled, without resetting
-  the face) is on branch `r3-face` but not merged: it needs another review pass.
-- **Phase 2 polish** not done on purpose: faces moving around the furniture (on `r3-face`), finer
-  visual details. Getting everything working reliably came first.
+- **Memory** grew ~100 MB/hour in Silicon Mode before 0.1.3, because the entrance effect kept an offscreen
+  render pass alive. 0.1.3 replaced that effect, and no newer measurement is recorded. The unmerged fix for
+  the old effect is kept as the tag `archive/r3-face`.
+- **Phase 2 polish** not done on purpose: faces moving around the furniture (an early version is
+  in the tag `archive/r3-face`), finer visual details. Getting everything working reliably came first.
 - The countdown digits were not seen live with a real lid tilt in this round.
 - **Push notifications** to phones (needs APNs/FCM + a cell trigger) — not built.
 - **Marketplace faces / local silicon** — out of scope for tonight (spec says later).
