@@ -1,0 +1,24 @@
+Silicon Mode · Apple M1 Pro · Release · macOS 27 · 15 Dec 2026
+Each face has six simulated sessions, four warm-up frames and 360 measured frames.
+GPU times cover offscreen rendering. CPU timings cover session changes including label updates.
+Measurements exclude first-use setup, presentation and system compositing. A 60 Hz display presents a frame every 16.67 ms.
+
+6016x3384  •  milliseconds
+Scene              GPU p50    GPU p95    GPU max    CPU update max
+koi                  10.86      11.67      13.51             0.049
+embers                7.97       8.26       8.80             0.041
+night-shift          11.09      11.14      11.17             0.055
+bounce                3.76       3.80       3.85             0.065
+desk                  6.92       7.48       8.45             4.354
+orbit                 5.24       5.46       6.44             0.056
+
+3456x2234  •  milliseconds
+Scene              GPU p50    GPU p95    GPU max    CPU update max
+koi                   4.46       4.49       5.69             0.050
+embers                2.93       2.96       3.12             0.036
+night-shift           4.01       4.02       4.04             0.058
+bounce                1.91       1.92       1.96             0.057
+desk                  2.43       2.44       2.57             4.647
+orbit                 2.08       2.10       2.12             0.040
+
+The CPU column reports the longest of five simulated session updates per face and resolution.
