@@ -37,7 +37,7 @@ export default function DownloadPage() {
         </ul>
         <div className={styles.ctas}>
           <ButtonLink href={FILE} variant="primary" download>
-            <Download size={15} strokeWidth={2} aria-hidden="true" /> Download Silicon Mode {VERSION} ({SIZE})
+            <Download size={15} strokeWidth={2} aria-hidden="true" /> {`Download Silicon Mode ${VERSION} (${SIZE})`}
           </ButtonLink>
           <ButtonLink href="/app?demo" variant="ghost" as={Link}>
             Try the dashboard with sample data <ArrowRight size={15} strokeWidth={2} aria-hidden="true" />

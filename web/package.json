@@ -16,7 +16,7 @@
   },
   "dependencies": {
     "@teamofsilicons/cells": "0.3.0",
-    "@teamofsilicons/silicon-ui": "0.6.0",
+    "@teamofsilicons/silicon-ui": "0.10.0",
     "lucide-react": "1.80.0",
     "motion": "13.5.1",
     "next": "16.4.6",
